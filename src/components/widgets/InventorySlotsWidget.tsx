@@ -5,11 +5,12 @@ import { InventoryItem, Widget } from '../../types';
 import { useStore } from '../../store/useStore';
 import { addTimelineEvent } from '../../store/useTimelineStore';
 import {
+  duplicateInventoryItem,
   getCharacterGlobalInventoryLoad,
   getInventoryItemQuantity,
   getInventoryLoad,
 } from '../../utils/inventory';
-import { getSlotItems, getSlotMaxItems } from '../../utils/inventorySlots';
+import { getFirstFreeSlot, getSlotItems, getSlotMaxItems } from '../../utils/inventorySlots';
 import { useInventoryItemDrag } from '../../hooks/useInventoryItemDrag';
 import { InventoryEditor } from '../editors/InventoryEditor';
 import { ChevronDownIcon, ChevronRightIcon, GripVerticalIcon, PencilIcon, PlusIcon, XIcon } from '../icons';
@@ -325,6 +326,21 @@ function InventorySlotsWidget({
             if (description) addTimelineEvent(title, 'INVENTORY_SLOTS', description, '✏️');
           }}
           onDelete={dialog.item ? () => deleteItem(dialog.item!) : undefined}
+          onClone={dialog.item ? (item) => {
+            const sourceSlot = inventorySlots.find((slot) => slot.id === dialog.item!.slotId);
+            const slot = sourceSlot && getSlotItems(inventoryItems, sourceSlot.id).length < getSlotMaxItems(sourceSlot)
+              ? sourceSlot
+              : getFirstFreeSlot(inventorySlots, inventoryItems);
+            if (!slot) throw new Error('No slot has room for a clone.');
+            const clone = { ...duplicateInventoryItem(item), slotId: slot.id };
+            saveInventoryItem({
+              sourceWidgetId: widget.id,
+              targetWidgetId: widget.id,
+              item: clone,
+            });
+            const quantity = getInventoryItemQuantity(clone);
+            addTimelineEvent(title, 'INVENTORY_SLOTS', `Equipped: ${clone.name}${quantity !== undefined ? ` (x${quantity})` : ''} in ${slot.name || 'a slot'}`, '🛡️');
+          } : undefined}
         />
       )}
 

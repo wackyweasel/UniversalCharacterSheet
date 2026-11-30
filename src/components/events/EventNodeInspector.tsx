@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Character, CharacterEventEffect, CharacterEventStep, CharacterEventTrigger } from '../../types';
 import { eventLabel, resultLabel } from '../../events/constants';
 import { getAvailableData, type DraftProblems, type EventDataGroup, type EventDraft } from '../../events/editorDraft';
-import { addRollBranch, findEffect, findStep, getRollBranches, hasCondition, hasStepsAfter, parseRollBranch, removeCondition, removeEffect, renameRollBranch, setRollTarget, shiftEffect, updateStep, type GraphNode } from '../../events/graph';
+import { addRollBranch, addYesNoBranch, findEffect, findStep, getEffectBranches, hasCondition, hasStepsAfter, isYesNoQuestion, parseRollBranch, removeCondition, removeEffect, renameEffectBranch, setRollTarget, shiftEffect, updateStep, type GraphNode } from '../../events/graph';
 import { findWidget } from '../../events/helpers';
 import { describeEffect, describeTrigger, getEffectOutputs, getEventIcon, getTriggerOutputs } from '../../events/registry';
 import { getEventEffects, mapEventEffects } from '../../events/steps';
@@ -317,22 +317,42 @@ function NodeSettings({ character, draft, node, problems, showProblems, onChange
     const list = section === 'effects' ? location.step.effects : location.step.otherwise ?? [];
     const outputs = getEffectOutputs(effect.kind);
     const resultName = effect.resultName?.trim() ?? '';
-    const branch = getRollBranches(draft.steps).get(effect.id);
+    const branch = getEffectBranches(draft.steps).get(effect.id);
+    const isYesNo = isYesNoQuestion(effect);
     const target = branch ? parseRollBranch(branch.condition, effect.resultName) ?? '' : '';
     const canSplit = outputs.some((output) => output.key === 'total');
     const updateEffect = (next: CharacterEventEffect) => onChangeSteps((steps) => {
       const all = getEventEffects({ steps });
       const current = findEffect(steps, effect.id)?.effect;
-      const newName = current ? withResultName(current, { ...next, id: current.id }, all).resultName?.trim() : undefined;
-      // The target number is a condition on the result's name, which follows a rename.
-      const renamed = newName && newName !== current?.resultName?.trim() ? renameRollBranch(steps, effect.id, newName) : steps;
-      return mapEventEffects({ steps: renamed }, (item) => (item.id === effect.id ? withResultName(item, { ...next, id: item.id }, all) : item)).steps;
+      if (!current) return steps;
+      let resolved = withResultName(current, { ...next, id: current.id }, all);
+      const becameYesNo = !isYesNoQuestion(current) && isYesNoQuestion(resolved);
+      const leftYesNo = isYesNoQuestion(current) && !isYesNoQuestion(resolved);
+      if (becameYesNo && !resolved.resultName?.trim()) {
+        resolved = { ...resolved, resultName: freeResultName('answer', all, effect.id) };
+      }
+      const existingBranch = getEffectBranches(steps).get(effect.id);
+      const newName = resolved.resultName?.trim();
+      // A roll target or yes/no split is a condition on the result's name, which follows a rename.
+      const renamed = !leftYesNo && newName && newName !== current.resultName?.trim()
+        ? renameEffectBranch(steps, effect.id, newName)
+        : steps;
+      let updated = mapEventEffects({ steps: renamed }, (item) => (item.id === effect.id ? resolved : item)).steps;
+      if (becameYesNo) updated = addYesNoBranch(updated, effect.id);
+      else if (leftYesNo && existingBranch) updated = removeCondition(updated, existingBranch.id);
+      return updated;
     });
     const addTarget = () => onChangeSteps((steps) => {
       const named = effect.resultName?.trim()
         ? steps
         : mapEventEffects({ steps }, (item) => (item.id === effect.id ? { ...item, resultName: freeResultName('roll', getEventEffects({ steps }), item.id) } : item)).steps;
       return addRollBranch(named, effect.id, '10');
+    });
+    const addYesNoSplit = () => onChangeSteps((steps) => {
+      const named = effect.resultName?.trim()
+        ? steps
+        : mapEventEffects({ steps }, (item) => (item.id === effect.id ? { ...item, resultName: freeResultName('answer', getEventEffects({ steps }), item.id) } : item)).steps;
+      return addYesNoBranch(named, effect.id);
     });
     const makeTargetField = (element: HTMLInputElement): DataTarget => ({
       element,
@@ -396,6 +416,13 @@ function NodeSettings({ character, draft, node, problems, showProblems, onChange
                 className={`${fieldClass} font-mono`}
               />
             </Field>
+          </div>
+        )}
+        {isYesNo && !branch && (
+          <div className="mt-3">
+            <button type="button" onClick={addYesNoSplit} className="widget-control gap-1.5 px-3 py-1.5 text-xs font-bold">
+              <PlusIcon className="h-3.5 w-3.5" /> Split into Yes / No paths
+            </button>
           </div>
         )}
         {canSplit && (

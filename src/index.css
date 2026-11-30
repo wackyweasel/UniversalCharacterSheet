@@ -404,6 +404,11 @@ button.dice-result__die--selectable:hover {
   --card-texture-color: #ffffff;
   --card-texture-opacity: 0.15;
   --border-style: solid;
+  /* Text on canvas-colored surfaces and on cards. They follow the regular ink unless a theme sets canvasInk. */
+  --color-ink-on-bg: var(--color-ink);
+  --color-muted-on-bg: var(--color-muted);
+  --color-ink-card: var(--color-ink);
+  --color-muted-card: var(--color-muted);
 }
 
 @layer base {
@@ -449,12 +454,23 @@ button.dice-result__die--selectable:hover {
 @layer utilities {
   /* Theme color utilities */
   .bg-theme-background { background-color: var(--color-background); }
+  /* Controls drawn in the canvas color use the canvas text color; cards restore the card text color. */
+  .bg-theme-background:not(.theme-canvas),
+  .hover\:bg-theme-background:hover {
+    --color-ink: var(--color-ink-on-bg);
+    --color-muted: var(--color-muted-on-bg);
+  }
+  .theme-canvas { color: var(--color-ink-on-bg); }
+  .bg-theme-paper {
+    --color-ink: var(--color-ink-card);
+    --color-muted: var(--color-muted-card);
+  }
   .bg-theme-paper { 
     background-color: var(--color-paper); 
     background-image: var(--card-texture);
     background-blend-mode: multiply;
   }
-  .bg-theme-ink { background-color: var(--color-ink); }
+  .bg-theme-ink { background-color: var(--color-ink-card); }
   .bg-theme-accent { background-color: var(--color-accent); }
   .bg-theme-accent-hover { background-color: var(--color-accent-hover); }
   .bg-theme-border { background-color: var(--color-border); }
@@ -5240,7 +5256,7 @@ button.event-flow__line:hover {
   background: var(--color-background);
   border: 1px solid var(--color-border);
   border-radius: var(--button-radius);
-  color: var(--color-ink);
+  color: var(--color-ink-on-bg);
   display: flex;
   flex: 0 0 30px;
   height: 30px;
@@ -5343,7 +5359,7 @@ button.event-flow__line:hover {
   background: var(--color-background);
   border: 1px solid var(--color-border);
   border-radius: var(--button-radius);
-  color: var(--color-ink);
+  color: var(--color-ink-on-bg);
   display: flex;
   flex: 0 0 36px;
   font-family: var(--font-body);

@@ -574,6 +574,13 @@
       "author": "@WackyWeasel",
       "description": "Darker version of the Natural theme",
       "file": "themes/druidic_green.json"
+    },
+    {
+      "id": "12",
+      "name": "Empyrean",
+      "author": "@WackyWeasel",
+      "description": "Pearl white and gold leaf with a celestial blue gem",
+      "file": "themes/empyrean.json"
     }
   ],
   "templates": [

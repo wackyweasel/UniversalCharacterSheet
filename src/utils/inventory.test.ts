@@ -12,6 +12,7 @@ import {
   moveInventoryItemBetweenLists,
   moveInventoryItemToSlot,
   normalizeInventoryQuantity,
+  promoteItemWeight,
   splitInventoryItem,
   toCodexItem,
 } from './inventory';
@@ -164,6 +165,14 @@ describe('compendium', () => {
 
   it('is an inventory-style widget', () => {
     expect(isInventoryWidgetType('COMPENDIUM')).toBe(true);
+  });
+
+  it('promotes an existing weight attribute without adding one to entries that have none', () => {
+    const plain = createItem({ fields: [{ id: 'w', name: 'Weight', type: 'number', value: 2 }] });
+    expect(promoteItemWeight(plain).fields[0]).toMatchObject({ value: 2, reserved: 'weight' });
+
+    const none = createItem({ fields: [{ id: 'r', name: 'Rarity', type: 'text', value: 'Rare' }] });
+    expect(promoteItemWeight(none)).toBe(none);
   });
 });
 

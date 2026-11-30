@@ -1158,7 +1158,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'compendium-entry-attributes',
     title: 'Reusable Attributes',
-    message: 'Weight is supplied by default; try 0.1. Additional attributes can be text, numbers or checkboxes. Matching attributes fill a widget\'s defaults when copied. Weight can feed encumbrance counters when those are enabled in the destination widget.',
+    message: 'Tick Include weight and try 0.1; weight is optional. Additional attributes can be text, numbers or checkboxes. Matching attributes fill a widget\'s defaults when copied. Weight can feed encumbrance counters when those are enabled in the destination widget.',
     targetSelector: '[data-tutorial="inventory-item-attributes"]',
     scrollTargetIntoView: true,
     position: 'left', page: 'sheet', requiresManualAdvance: true,

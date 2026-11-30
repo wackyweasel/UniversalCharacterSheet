@@ -274,6 +274,14 @@ export function ensureItemWeight(item: InventoryItem): InventoryItem {
   };
 }
 
+/** Flags the item's existing weight attribute as the standard one, without adding a weight when there is none. */
+export function promoteItemWeight(item: InventoryItem): InventoryItem {
+  const hasWeight = item.fields.some((field) => (
+    field.reserved === 'weight' || (field.type === 'number' && field.name.trim().toLowerCase() === 'weight')
+  ));
+  return hasWeight ? ensureItemWeight(item) : item;
+}
+
 export function setInventoryEncumbranceEnabled(
   items: InventoryItem[],
   templates: InventoryFieldTemplate[],

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { useCompendiumPanelStore } from '../store/useCompendiumPanelStore';
 import { getTutorialStepIndex, isTutorialStep, TUTORIAL_STEPS, useTutorialStore } from '../store/useTutorialStore';
-import type { CompendiumSection, InventoryItem } from '../types';
+import type { CompendiumSection, InventoryFieldTemplate, InventoryItem } from '../types';
 import {
   compendiumItemMatches,
   describeCompendiumImport,
@@ -12,7 +12,7 @@ import {
   serializeCompendium,
   type CompendiumImportMode,
 } from '../utils/compendium';
-import { createInventoryFieldTemplate, duplicateInventoryItem } from '../utils/inventory';
+import { duplicateInventoryItem } from '../utils/inventory';
 import { useCompendiumItemDrag } from '../hooks/useCompendiumItemDrag';
 import InventoryItemDialog from './widgets/InventoryItemDialog';
 import { InlineDiceRichText } from './InlineDiceRichText';
@@ -31,8 +31,8 @@ import {
 } from './icons';
 
 const SIZE_STORAGE_KEY = 'ucs-compendium-panel-size';
-// Entries carry a weight so Inventory and Equipment widgets that track encumbrance can use it.
-const ENTRY_DEFAULT_FIELDS = [createInventoryFieldTemplate('Weight', 'number', 'weight')];
+// Weight is optional; when included it is the standard attribute that encumbrance tracking in Inventory and Equipment widgets reads.
+const NO_DEFAULT_FIELDS: InventoryFieldTemplate[] = [];
 const DEFAULT_WIDTH = 420;
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 220;
@@ -734,9 +734,10 @@ export default function CompendiumPanel() {
           key={dialog.item?.id ?? `new-${dialog.sectionId}`}
           item={dialog.item}
           noun="entry"
-          defaultFields={ENTRY_DEFAULT_FIELDS}
+          defaultFields={NO_DEFAULT_FIELDS}
           allowCompendium={false}
           allowQuantity={false}
+          optionalWeight
           onClose={closeItemDialog}
           onSave={(item) => {
             const saved = saveItem(dialogSection.id, item);

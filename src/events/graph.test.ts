@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { CharacterEventEffect, CharacterEventStep } from '../types';
 import {
   addRollBranch,
+  addYesNoBranch,
   conditionNodeId,
   cutAfterEnd,
   effectNodeId,
   END_NODE_ID,
+  getEffectBranches,
   getRollBranches,
   hasStepsAfter,
   insertCondition,
+  isYesNoBranch,
   layoutEventGraph,
   moveEffect,
   parseRollBranch,
   removeCondition,
+  renameEffectBranch,
   renameRollBranch,
   setJump,
   setRollTarget,
@@ -229,6 +233,39 @@ describe('roll target numbers', () => {
     const steps = [{ ...nest(step('c', [], '@y'), [step('d', [], '@event_attack_total >= 3')]), effects: [roll] }];
     expect(getRollBranches(steps).get('r')?.id).toBe('d');
     expect(shape(removeCondition(steps, 'd'))).toEqual(['@y? r']);
+  });
+});
+
+describe('yes/no question branches', () => {
+  const question = (params: Record<string, string> = { type: 'yesno' }): CharacterEventEffect => ({
+    id: 'q',
+    kind: 'dialog.show',
+    params,
+    resultName: 'answer',
+  });
+  const asked = (params?: Record<string, string>): CharacterEventStep[] => [{ id: 'a', effects: [question(params), effect('1')] }];
+
+  it('splits a yes/no question into Yes and No paths and follows renames', () => {
+    const steps = addYesNoBranch(asked(), 'q');
+    expect(shape(steps)).toEqual(['q', '@event_answer_value == 1? 1']);
+    expect(getEffectBranches(steps).get('q')?.condition).toBe('@event_answer_value == 1');
+    expect(shape(renameEffectBranch(steps, 'q', 'choice'))[1]).toBe('@event_choice_value == 1? 1');
+  });
+
+  it('draws the yes/no question and its condition as one node using the button labels', () => {
+    const steps = addYesNoBranch(asked({ type: 'yesno', yes: 'Drink it', no: 'Save it' }), 'q');
+    const graph = layoutEventGraph(steps);
+    expect(graph.nodes.some((node) => node.kind === 'condition')).toBe(false);
+    expect(graph.nodes.find((node) => node.id === effectNodeId('q'))?.branchStepId).toBe(steps[1].id);
+    const exits = graph.edges.filter((edge) => edge.source === effectNodeId('q'));
+    expect(exits.map((edge) => [edge.sourceHandle, edge.label])).toEqual([['yes', 'Drink it'], ['no', 'Save it']]);
+  });
+
+  it('ignores compound conditions and non-yesno dialogs', () => {
+    expect(isYesNoBranch('@event_answer_value == 1 && @hp > 0', 'answer')).toBe(false);
+    expect(isYesNoBranch('@event_answer_value', 'answer')).toBe(true);
+    const textQuestion: CharacterEventEffect = { id: 'q', kind: 'dialog.show', params: { type: 'text' }, resultName: 'answer' };
+    expect(getEffectBranches([{ id: 'a', effects: [textQuestion] }, step('b', ['1'], '@event_answer_value == 1')]).size).toBe(0);
   });
 });
 

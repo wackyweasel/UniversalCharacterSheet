@@ -29,10 +29,12 @@ export type ThemeId =
   | 'default'
   | 'pen-and-paper'
   | 'medieval'
+  | 'dark-medieval'
   | 'scifi'
   | 'classic-dark'
   | 'modern-dark'
   | 'high-magic'
+  | 'holy-light'
   | 'necrotic'
   | 'modern'
   | 'steampunk'
@@ -216,6 +218,18 @@ export interface Theme {
   diceTexture?: string;
   diceTextureOpacity?: number;
   borderStyle: string;
+  /** Text color on surfaces that use the canvas color. Only needed when ink would not stand out on a canvas that differs a lot from the cards. */
+  canvasInk?: string;
+  canvasMuted?: string;
+}
+
+/** Sets or clears the text colors used on canvas-colored surfaces; unset ones follow the regular ink and muted colors. */
+export function applyCanvasInk(canvasInk?: string, canvasMuted?: string) {
+  const root = document.documentElement;
+  if (canvasInk) root.style.setProperty('--color-ink-on-bg', canvasInk);
+  else root.style.removeProperty('--color-ink-on-bg');
+  if (canvasMuted) root.style.setProperty('--color-muted-on-bg', canvasMuted);
+  else root.style.removeProperty('--color-muted-on-bg');
 }
 
 export const THEMES: Theme[] = [
@@ -252,14 +266,14 @@ export const THEMES: Theme[] = [
     icon: '📝',
     description: 'Handwritten style with lined paper feel',
     colors: {
-      background: '#d7d7d7',
-      paper: '#d7d7d7',
-      ink: '#2c3e50',
-      accent: '#8b4513',
-      accentHover: '#a0522d',
-      border: '#8b7355',
-      shadow: '#8b7355',
-      muted: '#7f8c8d',
+      background: '#e5e0d5',
+      paper: '#f3f0e8',
+      ink: '#1f3347',
+      accent: '#b03a2e',
+      accentHover: '#c94a3d',
+      border: '#8c8375',
+      shadow: '#5e564a4d',
+      muted: '#666b70',
       glow: 'transparent',
     },
     fonts: {
@@ -272,6 +286,8 @@ export const THEMES: Theme[] = [
     shadowStyle: '2px 2px 0 0 var(--color-shadow)',
     cardTexture: 'graphPaper',
     textureOpacity: 1,
+    diceColor: '#f8f6f0',
+    diceTextColor: '#1f3347',
     borderStyle: 'solid',
   },
   {
@@ -280,27 +296,59 @@ export const THEMES: Theme[] = [
     icon: '⚔️',
     description: 'Aged parchment with ornate styling',
     colors: {
-      background: '#3d2914',
-      paper: '#d4c4a8',
-      ink: '#df7d57ff',
-      accent: '#8b0000',
-      accentHover: '#a52a2a',
-      border: '#5c4033',
-      shadow: '#2c1810',
-      muted: '#6b5344',
+      background: '#b49a6c',
+      paper: '#e6d6ad',
+      ink: '#2b1a0d',
+      accent: '#7a1c1c',
+      accentHover: '#9b2b2b',
+      border: '#4a301c',
+      shadow: '#2a180a80',
+      muted: '#5e4529',
       glow: 'transparent',
     },
     fonts: {
-      heading: '"Times New Roman", "Palatino Linotype", serif',
-      body: '"Palatino Linotype", "Book Antiqua", serif',
+      heading: '"Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif',
+      body: '"Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif',
     },
-    borderRadius: '0px',
-    buttonRadius: '0px',
+    borderRadius: '2px',
+    buttonRadius: '2px',
     borderWidth: '3px',
-    shadowStyle: '3px 3px 6px 0 var(--color-shadow)',
+    shadowStyle: '0 3px 0 var(--color-shadow), 0 8px 18px var(--color-shadow)',
     cardTexture: 'paper',
-    textureOpacity: 1.0,
+    textureOpacity: 0.55,
+    diceColor: '#efe1bd',
+    diceTextColor: '#6e1717',
     borderStyle: 'double',
+  },
+  {
+    id: 'dark-medieval',
+    name: 'Dark Medieval',
+    icon: '🏰',
+    description: 'Candlelit manuscript with gold leaf on dark leather',
+    colors: {
+      background: '#160e0c',
+      paper: '#2b1a16',
+      ink: '#ece0c8',
+      accent: '#c9a24a',
+      accentHover: '#e3bd62',
+      border: '#5e4a28',
+      shadow: '#000000a0',
+      muted: '#ad9b86',
+      glow: 'transparent',
+    },
+    fonts: {
+      heading: '"Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif',
+      body: '"Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif',
+    },
+    borderRadius: '2px',
+    buttonRadius: '2px',
+    borderWidth: '1px',
+    shadowStyle: '0 4px 14px var(--color-shadow)',
+    cardTexture: 'stone',
+    textureOpacity: 0.12,
+    diceColor: '#3b2019',
+    diceTextColor: '#e3bd62',
+    borderStyle: 'solid',
   },
   {
     id: 'scifi',
@@ -336,25 +384,27 @@ export const THEMES: Theme[] = [
     icon: '🌑',
     description: 'Traditional dark theme with warm accents',
     colors: {
-      background: '#1a1a1a',
-      paper: '#2d2d2d',
-      ink: '#e0e0e0',
-      accent: '#d4a574',
-      accentHover: '#c49464',
-      border: '#4b4b4b',
-      shadow: '#00000080',
-      muted: '#a3a3a3',
+      background: '#111214',
+      paper: '#1d1e21',
+      ink: '#efefef',
+      accent: '#d4a656',
+      accentHover: '#e6bc6e',
+      border: '#4b4e55',
+      shadow: '#00000099',
+      muted: '#9699a0',
       glow: 'transparent',
     },
     fonts: {
       heading: '"Georgia", "Times New Roman", serif',
       body: '"Georgia", "Times New Roman", serif',
     },
-    borderRadius: '4px',
-    buttonRadius: '4px',
+    borderRadius: '0px',
+    buttonRadius: '0px',
     borderWidth: '1px',
-    shadowStyle: '0 4px 12px var(--color-shadow)',
+    shadowStyle: '0 6px 20px var(--color-shadow)',
     cardTexture: TEXTURES.none,
+    diceColor: '#25262a',
+    diceTextColor: '#e6bc6e',
     borderStyle: 'solid',
   },
   {
@@ -410,6 +460,38 @@ export const THEMES: Theme[] = [
     shadowStyle: '0 0 6px var(--color-glow), 0 0 12px var(--color-shadow)',
     cardTexture: 'arcs',
     textureOpacity: 0.15,
+    borderStyle: 'solid',
+  },
+  {
+    id: 'holy-light',
+    name: 'Holy Light',
+    icon: '🌟',
+    description: 'Radiant golden-yellow light against dark cathedral stone',
+    colors: {
+      background: '#272c38',
+      paper: '#ffef9c',
+      ink: '#1e2028',
+      accent: '#c97808',
+      accentHover: '#e08b12',
+      border: '#d49a16',
+      shadow: '#0d101880',
+      muted: '#5e5538',
+      glow: '#fff6bfa6',
+    },
+    canvasInk: '#fff7d6',
+    canvasMuted: '#c8c0a8',
+    fonts: {
+      heading: '"Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif',
+      body: '"Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif',
+    },
+    borderRadius: '6px',
+    buttonRadius: '4px',
+    borderWidth: '2px',
+    shadowStyle: '0 0 24px var(--color-glow), 0 6px 18px var(--color-shadow)',
+    cardTexture: 'solar',
+    textureOpacity: 0.14,
+    diceColor: '#fff5bf',
+    diceTextColor: '#1e2028',
     borderStyle: 'solid',
   },
   {
@@ -530,8 +612,8 @@ export const THEMES: Theme[] = [
     description: 'Organic earthy woodland feel',
     colors: {
       background: '#2d4a3e',
-      paper: '#f4f1e0cc',
-      ink: '#7e9e7eff',
+      paper: '#f4f1e0',
+      ink: '#7e9e7e',
       accent: '#2d5a3e',
       accentHover: '#1e4a30',
       border: '#5a7247',
@@ -617,6 +699,7 @@ export function applyTheme(themeId: ThemeId | string) {
   root.style.setProperty('--dice-texture-key', theme.diceTexture || 'none');
   root.style.setProperty('--dice-texture-opacity', String(theme.diceTextureOpacity ?? 0.25));
   root.style.setProperty('--border-style', theme.borderStyle);
+  applyCanvasInk(theme.canvasInk, theme.canvasMuted);
 }
 
 // Apply a custom theme (from useCustomThemeStore)
@@ -687,6 +770,7 @@ export function applyCustomTheme(theme: {
   root.style.setProperty('--dice-texture-opacity', String(theme.diceTextureOpacity ?? 0.25));
   
   root.style.setProperty('--border-style', theme.borderStyle || 'solid');
+  applyCanvasInk();
 }
 
 // Initialize theme on load

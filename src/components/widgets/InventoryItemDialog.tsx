@@ -11,9 +11,11 @@ import {
   coerceInventoryFieldValue,
   createInventoryItem,
   createInventoryItemField,
+  ensureItemWeight,
   linkInventoryFieldsToTemplates,
   normalizeInventoryFieldType,
   normalizeInventoryQuantity,
+  promoteItemWeight,
   toCodexItem,
 } from '../../utils/inventory';
 import { usePointerReorder } from '../../hooks';
@@ -44,6 +46,8 @@ interface InventoryItemDialogProps {
   allowQuantity?: boolean;
   /** Offers filling a new item from the character's compendium and saving the item to it. Disabled in the compendium panel itself. */
   allowCompendium?: boolean;
+  /** Offers an optional standard weight attribute instead of a fixed default one. Used by the compendium panel. */
+  optionalWeight?: boolean;
 }
 
 const FIELD_TYPES: { value: Exclude<InventoryFieldType, 'textarea'>; label: string }[] = [
@@ -65,6 +69,7 @@ export default function InventoryItemDialog({
   noun = 'item',
   allowQuantity = true,
   allowCompendium = true,
+  optionalWeight = false,
 }: InventoryItemDialogProps) {
   const nounLabel = noun.charAt(0).toUpperCase() + noun.slice(1);
   const nounPlural = noun === 'entry' ? 'entries' : `${noun}s`;
@@ -72,7 +77,8 @@ export default function InventoryItemDialog({
   const [draft, setDraft] = useState<InventoryItem>(() => {
     if (!item) return createInventoryItem('', defaultFields);
     const source = allowQuantity ? item : toCodexItem(item);
-    return { ...source, fields: linkInventoryFieldsToTemplates(source.fields, defaultFields) };
+    const linked = { ...source, fields: linkInventoryFieldsToTemplates(source.fields, defaultFields) };
+    return optionalWeight ? promoteItemWeight(linked) : linked;
   });
   const [addMultiple, setAddMultiple] = useState(false);
   const [descriptionEnabled, setDescriptionEnabled] = useState(() => Boolean(item?.description?.trim()));
@@ -92,8 +98,9 @@ export default function InventoryItemDialog({
     const field = draft.fields.find((entry) => entry.templateId === template.id);
     return field ? [field] : [];
   });
+  const weightField = optionalWeight ? draft.fields.find((field) => field.reserved === 'weight') : undefined;
   const additionalAttributeFields = draft.fields.filter((field) => (
-    !field.templateId || !defaultTemplateIds.has(field.templateId)
+    (!field.templateId || !defaultTemplateIds.has(field.templateId)) && field !== weightField
   ));
   const {
     setRowRef: setAttributeRowRef,
@@ -104,6 +111,7 @@ export default function InventoryItemDialog({
     onReorder: (fields) => setDraft((current) => ({
       ...current,
       fields: [
+        ...current.fields.filter((field) => optionalWeight && field.reserved === 'weight'),
         ...defaultFields.flatMap((template) => {
           const field = current.fields.find((entry) => entry.templateId === template.id);
           return field ? [field] : [];
@@ -149,6 +157,12 @@ export default function InventoryItemDialog({
       ...current,
       fields: current.fields.filter((field) => field.id !== fieldId || field.reserved),
     }));
+  };
+
+  const setWeightEnabled = (enabled: boolean) => {
+    setDraft((current) => enabled
+      ? ensureItemWeight(current)
+      : { ...current, fields: current.fields.filter((field) => field.reserved !== 'weight') });
   };
 
   const setQuantityEnabled = (enabled: boolean) => {
@@ -419,6 +433,28 @@ export default function InventoryItemDialog({
           />
           {saveError && <p role="alert" className="text-xs text-red-500">{saveError}</p>}
 
+          {optionalWeight ? (
+            <section data-tutorial="inventory-item-attributes" className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={Boolean(weightField)}
+                  onChange={(event) => setWeightEnabled(event.target.checked)}
+                  className="h-4 w-4 accent-theme-accent"
+                />
+                Include weight
+              </label>
+              <p className="text-[11px] leading-4 text-theme-muted">
+                Weight is a standard attribute that inventories and equipment can add up for encumbrance.
+              </p>
+              {weightField && (
+                <div className="grid grid-cols-[minmax(88px,0.42fr)_minmax(0,1fr)] items-center gap-2">
+                  <span className="text-xs font-medium text-theme-ink">Weight</span>
+                  <div className="min-w-0">{renderLabeledFieldValue(weightField, 'Weight value')}</div>
+                </div>
+              )}
+            </section>
+          ) : (
           <section>
             <h3 data-tutorial="inventory-item-attributes" className="font-heading text-xs font-bold">Default attributes</h3>
             <p className="mt-0.5 text-[11px] leading-4 text-theme-muted">
@@ -441,6 +477,7 @@ export default function InventoryItemDialog({
               ))}
             </div>
           </section>
+          )}
 
           <section>
             <div className="flex items-center justify-between gap-3">
