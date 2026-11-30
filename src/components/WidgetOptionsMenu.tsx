@@ -135,16 +135,20 @@ export default function WidgetOptionsMenu({ widget, anchorRef, point, onClose, o
   }, [menuToken]);
 
   useEffect(() => {
-    const handlePointerOutside = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+    const handlePointerOutside = (event: Event) => {
+      const target = event.target as Node | null;
+      if (!target || menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
       onCloseRef.current();
     };
-    document.addEventListener('mousedown', handlePointerOutside);
-    document.addEventListener('touchstart', handlePointerOutside);
+    // Capture-phase pointerdown catches clicks on interactive canvases (like Grid Map)
+    // whose pointerdown calls preventDefault() (which suppresses synthetic mousedown) or stopPropagation().
+    document.addEventListener('pointerdown', handlePointerOutside, true);
+    document.addEventListener('mousedown', handlePointerOutside, true);
+    document.addEventListener('touchstart', handlePointerOutside, true);
     return () => {
-      document.removeEventListener('mousedown', handlePointerOutside);
-      document.removeEventListener('touchstart', handlePointerOutside);
+      document.removeEventListener('pointerdown', handlePointerOutside, true);
+      document.removeEventListener('mousedown', handlePointerOutside, true);
+      document.removeEventListener('touchstart', handlePointerOutside, true);
     };
   }, [anchorRef]);
 

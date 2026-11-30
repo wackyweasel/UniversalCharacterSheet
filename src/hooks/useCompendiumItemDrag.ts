@@ -1,9 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { InventoryItem, Widget } from '../types';
+import type { CompendiumTokenConfig, InventoryItem, Widget } from '../types';
 import { useStore } from '../store/useStore';
 import { addTimelineEvent } from '../store/useTimelineStore';
 import { getInventoryItemQuantity, getInventoryWidgetTerms } from '../utils/inventory';
 import { getSlotItems, getSlotMaxItems } from '../utils/inventorySlots';
+import { dispatchGridMapCompendiumDrag, dispatchGridMapCompendiumDrop } from '../utils/compendiumToken';
 import { useTouchCameraPinchCancellation } from './useTouchCamera';
 
 const COMPENDIUM_ROW_SELECTOR = '[data-compendium-entry-row="true"]';
@@ -13,6 +14,7 @@ const COMPENDIUM_SECTION_SELECTOR = '[data-compendium-section]';
 const INVENTORY_ROW_SELECTOR = '[data-inventory-item-row="true"]';
 const ZONE_SELECTOR = '[data-inventory-drop-zone="true"]';
 const SLOT_SELECTOR = '[data-inventory-slot-drop="true"]';
+const GRID_MAP_ZONE_SELECTOR = '[data-grid-map-drop-zone="true"]';
 
 const MAX_GHOST_HEIGHT = 160;
 const MAX_WIDGET_SHIFT_HEIGHT = 120;
@@ -34,12 +36,19 @@ type CompendiumDragTarget =
       kind: 'widget-slot';
       widgetId: string;
       slotId: string;
+    }
+  | {
+      kind: 'grid-map';
+      widgetId: string;
+      clientX: number;
+      clientY: number;
     };
 
 interface ActiveCompendiumDrag {
   pointerId: number;
   sectionId: string;
   item: InventoryItem;
+  sectionDefaultToken?: CompendiumTokenConfig;
   sourceElement: HTMLElement;
   sourceZone: HTMLElement;
   sourceIndex: number;
@@ -112,8 +121,22 @@ export function useCompendiumItemDrag({
 
   const updateDragPreview = (drag: ActiveCompendiumDrag, target: CompendiumDragTarget | null) => {
     clearDragPreview();
-    const isWidgetCopy = target?.kind === 'widget-list' || target?.kind === 'widget-slot';
+    const isWidgetCopy = target?.kind === 'widget-list' || target?.kind === 'widget-slot' || target?.kind === 'grid-map';
     drag.sourceElement.classList.toggle('compendium-entry--copy-source', isWidgetCopy);
+    if (target?.kind === 'grid-map') {
+      const gridZone = Array.from(document.querySelectorAll<HTMLElement>(GRID_MAP_ZONE_SELECTOR))
+        .find((zone) => zone.dataset.gridMapWidgetId === target.widgetId);
+      if (gridZone) setActiveDropZone(gridZone);
+      dispatchGridMapCompendiumDrag({
+        widgetId: target.widgetId,
+        clientX: target.clientX,
+        clientY: target.clientY,
+        item: drag.item,
+        sectionDefaultToken: drag.sectionDefaultToken,
+      });
+      return;
+    }
+    dispatchGridMapCompendiumDrag(null);
     if (!target) return;
 
     const draggedHeight = Math.min(drag.sourceElement.getBoundingClientRect().height, MAX_GHOST_HEIGHT);
@@ -284,6 +307,13 @@ export function useCompendiumItemDrag({
         };
       }
 
+      const gridMapEl = hit.closest<HTMLElement>(GRID_MAP_ZONE_SELECTOR);
+      if (gridMapEl?.dataset.gridMapWidgetId) {
+        const widget = findActiveSheetWidget(gridMapEl.dataset.gridMapWidgetId);
+        if (!widget || useStore.getState().mode === 'print') return null;
+        return { kind: 'grid-map', widgetId: widget.id, clientX, clientY };
+      }
+
       if (hit.hasAttribute('data-widget-id')) {
         const hitWidget = findActiveSheetWidget(hit.getAttribute('data-widget-id') || '');
         if (hitWidget?.locked) return null;
@@ -323,9 +353,18 @@ export function useCompendiumItemDrag({
       drag.ghostElement?.remove();
       drag.sourceElement.classList.remove('inventory-item--dragging', 'compendium-entry--copy-source');
       clearDragPreview();
+      dispatchGridMapCompendiumDrag(null);
 
       if (commit && drag.didMove && drag.target) {
-        if (drag.target.kind === 'compendium') {
+        if (drag.target.kind === 'grid-map') {
+          dispatchGridMapCompendiumDrop({
+            widgetId: drag.target.widgetId,
+            clientX: drag.target.clientX,
+            clientY: drag.target.clientY,
+            item: drag.item,
+            sectionDefaultToken: drag.sectionDefaultToken,
+          });
+        } else if (drag.target.kind === 'compendium') {
           if (ghostRect) compendiumRects.set(drag.item.id, ghostRect);
           const moved = moveCompendiumItem({
             sourceSectionId: drag.sectionId,
@@ -395,7 +434,12 @@ export function useCompendiumItemDrag({
     updateDragPreview(drag, drag.target);
   };
 
-  const startDrag = (sectionId: string, item: InventoryItem, event: React.PointerEvent<HTMLElement>) => {
+  const startDrag = (
+    sectionId: string,
+    item: InventoryItem,
+    event: React.PointerEvent<HTMLElement>,
+    sectionDefaultToken?: CompendiumTokenConfig,
+  ) => {
     if (event.button !== 0) return;
     const sourceElement = event.currentTarget.closest<HTMLElement>(COMPENDIUM_ROW_SELECTOR);
     const sourceZone = sourceElement?.closest<HTMLElement>(COMPENDIUM_ZONE_SELECTOR);
@@ -413,6 +457,7 @@ export function useCompendiumItemDrag({
       pointerId: event.pointerId,
       sectionId,
       item,
+      sectionDefaultToken,
       sourceElement,
       sourceZone,
       sourceIndex,

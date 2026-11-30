@@ -107,8 +107,10 @@ export function normalizeAttributes(attributes: GridMapTokenAttribute[]): GridMa
 }
 
 const MAX_TOKEN_IMAGE_DIMENSION = 256;
+const MAX_COMPENDIUM_ITEM_IMAGE_DIMENSION = 384;
 const MAX_BACKGROUND_IMAGE_DIMENSION = 1600;
 export const TOKEN_IMAGE_MAX_BYTES = 32 * 1024;
+export const COMPENDIUM_ITEM_IMAGE_MAX_BYTES = 48 * 1024;
 export const BACKGROUND_IMAGE_MAX_BYTES = 350 * 1024;
 
 const COMPRESSION_QUALITIES = [0.88, 0.7, 0.5];
@@ -143,6 +145,11 @@ export function compressToBudget(encode: (scale: number, quality: number) => str
 /** Downscales and compresses a picked image so token art stays small in the saved sheet and in live sessions. */
 export function readTokenImage(file: File): Promise<string> {
   return readScaledImage(file, MAX_TOKEN_IMAGE_DIMENSION, TOKEN_IMAGE_MAX_BYTES);
+}
+
+/** Downscales and compresses a picked image for a Compendium item/enemy so saved data stays compact. */
+export function readCompendiumItemImage(file: File): Promise<string> {
+  return readScaledImage(file, MAX_COMPENDIUM_ITEM_IMAGE_DIMENSION, COMPENDIUM_ITEM_IMAGE_MAX_BYTES);
 }
 
 /** Downscales and compresses a picked map image so the background stays reasonable in the saved sheet and in live sessions. */

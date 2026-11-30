@@ -30,4 +30,54 @@ describe('stripImages', () => {
     const widget = { id: 'w', type: 'IMAGE', data: { imageUrl: 'data:image/png;base64,AAAA' } } as unknown as Widget;
     expect(stripImages(characterWith(widget)).sheets[0].widgets[0].data.imageUrl).toBeUndefined();
   });
+
+  it('removes images from compendium entries, section default tokens, and inventory/codex widget items', () => {
+    const character: Character = {
+      id: 'c',
+      name: 'GM Table',
+      activeSheetId: 's',
+      compendium: [{
+        id: 'sec-1',
+        name: 'Enemies',
+        defaultToken: { color: '#dc2626', image: 'data:image/webp;base64,SEC' },
+        items: [{
+          id: 'item-1',
+          name: 'Goblin',
+          image: 'data:image/webp;base64,ITEM',
+          fields: [{ id: 'f1', name: 'HP', type: 'number', value: 7 }],
+          token: { color: '#16a34a', size: 'medium', image: 'data:image/webp;base64,TOK', hpGmOnly: true },
+        }],
+      }],
+      sheets: [{
+        id: 's',
+        name: 'Main',
+        widgets: [{
+          id: 'w-inv',
+          type: 'INVENTORY',
+          x: 0,
+          y: 0,
+          data: {
+            inventoryItems: [{
+              id: 'inv-1',
+              name: 'Magic Sword',
+              image: 'data:image/webp;base64,SWORD',
+              fields: [],
+              token: { color: '#3b82f6', image: 'data:image/webp;base64,SWORDTOK' },
+            }],
+          },
+        }],
+      }],
+    };
+
+    const stripped = stripImages(character);
+    const sec = stripped.compendium?.[0];
+    expect(sec?.defaultToken).toEqual({ color: '#dc2626' });
+    expect(sec?.items[0].image).toBeUndefined();
+    expect(sec?.items[0].token).toEqual({ color: '#16a34a', size: 'medium', hpGmOnly: true });
+    expect(sec?.items[0].fields).toEqual([{ id: 'f1', name: 'HP', type: 'number', value: 7 }]);
+
+    const invItem = stripped.sheets[0].widgets[0].data.inventoryItems?.[0];
+    expect(invItem?.image).toBeUndefined();
+    expect(invItem?.token).toEqual({ color: '#3b82f6' });
+  });
 });

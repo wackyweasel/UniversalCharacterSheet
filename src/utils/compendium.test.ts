@@ -19,6 +19,7 @@ import {
   renameCompendiumSection,
   saveCompendiumItem,
   serializeCompendium,
+  updateCompendiumSectionTemplate,
 } from './compendium';
 
 function createItem(overrides: Partial<InventoryItem> = {}): InventoryItem {
@@ -395,5 +396,64 @@ describe('createCompendiumEntryFromItem and positional saveCompendiumItem', () =
     let character = saveCompendiumItem(empty, 'default-gear', createItem({ id: 'g1', name: 'Rope' }));
     character = saveCompendiumItem(character, 'default-gear', createItem({ id: 'g2', name: 'Torch' }), 'g1');
     expect(getCompendiumSections(character)[0].items.map((item) => item.name)).toEqual(['Torch', 'Rope']);
+  });
+});
+
+describe('section templates and token settings', () => {
+  it('saves section templates and preserves defaultFields, defaultToken, and item.token across export/import', () => {
+    let character = addCompendiumSection(empty, { id: 'sec-enemies', name: 'Enemies' });
+    character = updateCompendiumSectionTemplate(character, 'sec-enemies', {
+      defaultFields: [
+        { id: 't-hp', name: 'HP', type: 'number', defaultValue: 12 },
+        { id: 't-ac', name: 'AC', type: 'number', defaultValue: 14 },
+      ],
+      defaultToken: { color: '#dc2626', size: 'medium', hpGmOnly: true },
+    });
+    character = saveCompendiumItem(character, 'sec-enemies', createItem({
+      id: 'enemy-1',
+      name: 'Orc Brute',
+      fields: [{ id: 'f-hp', name: 'HP', type: 'number', value: 18 }],
+      token: { color: '#16a34a', size: 'large', hidden: true },
+    }));
+
+    const json = serializeCompendium(getCompendiumSections(character));
+    const parsed = parseCompendiumImport(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const enemies = parsed.sections.find((s) => s.name === 'Enemies');
+    expect(enemies?.defaultFields?.map((f) => [f.name, f.defaultValue])).toEqual([['HP', 12], ['AC', 14]]);
+    expect(enemies?.defaultToken).toEqual({ color: '#dc2626', size: 'medium', hpGmOnly: true });
+    expect(enemies?.items[0].token).toEqual({ color: '#16a34a', size: 'large', hidden: true });
+  });
+
+  it('preserves item images on normal export and strips them when excludeImages is enabled', () => {
+    let character = addCompendiumSection(empty, { id: 'sec-enemies', name: 'Enemies' });
+    character = saveCompendiumItem(character, 'sec-enemies', createItem({
+      id: 'enemy-img',
+      name: 'Mimic',
+      image: 'data:image/webp;base64,MIMICIMG',
+      token: { color: '#7c2d12', image: 'data:image/webp;base64,MIMICTOK' },
+    }));
+
+    const fullJson = serializeCompendium(getCompendiumSections(character));
+    const parsedFull = parseCompendiumImport(fullJson);
+    expect(parsedFull.ok).toBe(true);
+    if (parsedFull.ok) {
+      const mimic = parsedFull.sections.find((s) => s.name === 'Enemies')?.items[0];
+      expect(mimic?.image).toBe('data:image/webp;base64,MIMICIMG');
+      expect(mimic?.token?.image).toBe('data:image/webp;base64,MIMICTOK');
+    }
+
+    const strippedJson = serializeCompendium(getCompendiumSections(character), { excludeImages: true });
+    expect(strippedJson).not.toContain('MIMICIMG');
+    expect(strippedJson).not.toContain('MIMICTOK');
+    const parsedStripped = parseCompendiumImport(strippedJson);
+    expect(parsedStripped.ok).toBe(true);
+    if (parsedStripped.ok) {
+      const mimic = parsedStripped.sections.find((s) => s.name === 'Enemies')?.items[0];
+      expect(mimic?.image).toBeUndefined();
+      expect(mimic?.token).toEqual({ color: '#7c2d12' });
+    }
   });
 });

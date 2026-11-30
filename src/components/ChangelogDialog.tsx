@@ -39,10 +39,12 @@ const CHANGELOG_ENTRIES = [
   {
     version: '1.20.0',
     changes: [
-      'New: Table / VTT Mode for Live Sessions. A GM can host their board (maps, initiative, handouts, calendar) while players join with their own saved characters from their workspace — no matter how different each character sheet is.',
-      'System-agnostic Party Bar & Stat Mapping: the GM chooses which party stats to track (such as HP, AC, Stress, or Sanity) and players automatically match them from any Health Bar, Resource Pool, Threshold Track, stat field, or @label, with quick dropdown overrides. Switch between your character and the shared Table Board in one click, and see live rolls across the table.',
-      'GM Tools & Live Session Roles: share separate Player/Editor and Read-Only Spectator invite links, change guest roles live, lock the session, or remove participants. Mark individual sheets as GM-only (hidden from guests over the wire), toggle Whisper to GM / GM Secret rolls in the timeline, inspect a player\'s sheet read-only, and drop live-linked player tokens onto the Grid Map or Initiative Tracker in one click.',
-      'Grid Map Tactical VTT Essentials: added per-player Dynamic Fog of War with wall-aware line of sight, explored-area dim memory, token vision ranges, a GM "View as Player/Token" perspective inspector, and manual box/brush reveal & hide; AoE Measurement Templates (Circle, Cone, Line, and Cube with affected cell counts and Pin-to-Map); a Background Grid Calibration wizard; a Lock Map View toggle; hidden GM-only ambush tokens; and live token linking to connected players, Health Bars, and Initiative Tracker active-turn halos.',
+      'New: Table / VTT Mode for Live Sessions! Host a shared GM board while players join with their own characters from any game system.',
+      'Live Party Bar: auto-syncs portraits, HP, custom tracked stats, conditions, and initiative bonuses across the table — with one-click switching between your sheet and the Table Board.',
+      'GM Controls & Privacy: GM-only hidden sheets, hidden ambush tokens, private token stats, Whisper to GM / GM Secret rolls, Spectator links, room locking, and live read-only sheet inspection.',
+      'Tactical Grid Map: per-player Dynamic Fog of War with wall-aware line of sight, interactive Doors, rectangle & circle wall tools, AoE spell templates (Circle, Cone, Line, Cube), background grid calibration, and map view lock.',
+      'Compendium Bestiary → Grid Map: define reusable enemy stat-block templates in the Compendium, drag or click-to-place monsters straight onto the map, and inspect their stat block right from the token.',
+      'Click-to-Place & Initiative Sync: drop connected players straight onto the map, add players or monsters to Initiative in one click, and track turns with active-turn token halos.',
     ],
   },
   {

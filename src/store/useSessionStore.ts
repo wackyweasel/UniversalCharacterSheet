@@ -146,9 +146,16 @@ function onlyParticipants(cursors: Cursors, participants: Participant[]): Cursor
 }
 
 export interface PendingTokenPlacement {
-  participantId: string;
+  /** 'player' for a live session participant (default), 'compendium' for a Compendium entry/enemy. */
+  kind?: 'player' | 'compendium';
+  participantId?: string;
+  compendiumItem?: import('../types').InventoryItem;
+  compendiumSectionToken?: import('../types').CompendiumTokenConfig;
+  /** Keep placement armed after clicking so the GM can drop multiple copies quickly. */
+  keepPlacing?: boolean;
   name: string;
   color: string;
+  size?: import('../types').GridMapTokenSize;
   portrait?: string;
 }
 

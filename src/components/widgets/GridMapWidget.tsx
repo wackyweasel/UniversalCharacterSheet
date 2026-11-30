@@ -1,15 +1,25 @@
 import { KeyboardEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudFog, Crosshair, DoorClosed, DoorOpen, Eye, EyeOff, Lock, Pin, Swords, Unlock } from 'lucide-react';
+import { BookOpen, CloudFog, Crosshair, DoorClosed, DoorOpen, Eye, EyeOff, Lock, Pin, Swords, Unlock } from 'lucide-react';
 import { InlineFormulaText } from '../InlineFormulaText';
+import { InlineDiceRichText } from '../InlineDiceRichText';
 import { v4 as uuidv4 } from 'uuid';
-import { GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapTokenSize, GridMapWall, Widget } from '../../types';
+import { GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapTokenSize, GridMapWall, InventoryItem, Widget } from '../../types';
 import { useTouchCameraPinchCancellation } from '../../hooks/useTouchCamera';
 import { useStore } from '../../store/useStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { resolveLiveGridMapToken } from '../../collab/partyStats';
-import { EraserIcon, HandIcon, MinusIcon, PencilIcon, PlusIcon, PointerIcon, ResetIcon, RulerIcon, TrashIcon, UndoIcon, WallIcon } from '../icons';
+import { EraserIcon, HandIcon, MinusIcon, PencilIcon, PlusIcon, PointerIcon, ResetIcon, RulerIcon, TrashIcon, UndoIcon, WallIcon, XIcon } from '../icons';
 import { Tooltip } from '../Tooltip';
 import { SQUARE_TOKEN_CELLS, readableTextColor } from '../../utils/gridMapTokens';
+import { getCompendiumSections } from '../../utils/compendium';
+import {
+  GRID_MAP_COMPENDIUM_DRAG_EVENT,
+  GRID_MAP_COMPENDIUM_DROP_EVENT,
+  createGridMapTokenFromCompendiumItem,
+  resolveCompendiumTokenConfig,
+  type GridMapCompendiumDragDetail,
+  type GridMapCompendiumDropDetail,
+} from '../../utils/compendiumToken';
 import {
   AOE_COLORS,
   AOE_SHAPE_LABELS,
@@ -87,10 +97,22 @@ interface CalibrationDrag {
 interface TokenDrag {
   pointerId: number;
   tokenId: string;
+  /** All token IDs moving together in this drag (single token or current multi-selection). */
+  movingTokenIds: string[];
+  /** Original snapped positions for every token in `movingTokenIds`. */
+  originsById: Record<string, GridMapPoint>;
   origin: GridMapPoint;
   current: GridMapPoint;
   pointerOffset: { x: number; y: number };
   previewCenter: { x: number; y: number };
+}
+
+interface SelectionBoxDrag {
+  pointerId: number;
+  start: PixelPoint;
+  current: PixelPoint;
+  additive: boolean;
+  baseSelectedIds: string[];
 }
 
 interface WallDraft {
@@ -269,11 +291,26 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   const [calibrationCells, setCalibrationCells] = useState<number>(3);
   const [calibrationBox, setCalibrationBox] = useState<CalibrationBox>({ left: 64, top: 64, width: 96, height: 96 });
   const [calibrationDrag, setCalibrationDrag] = useState<CalibrationDrag | null>(null);
-  const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
+  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([]);
+  const selectedTokenId = selectedTokenIds.length === 1 ? selectedTokenIds[0] : null;
+  const selectedTokenIdSet = useMemo(() => new Set(selectedTokenIds), [selectedTokenIds]);
+  const selectSingleToken = useCallback((id: string | null) => {
+    setSelectedTokenIds(id ? [id] : []);
+  }, []);
+  const [selectionBox, setSelectionBox] = useState<SelectionBoxDrag | null>(null);
+  const [initFeedback, setInitFeedback] = useState<string | null>(null);
   const [hoveredTokenId, setHoveredTokenId] = useState<string | null>(null);
   const [hoveredDoorId, setHoveredDoorId] = useState<string | null>(null);
   const [confirmOpenDoorId, setConfirmOpenDoorId] = useState<string | null>(null);
   const [placementHoverCell, setPlacementHoverCell] = useState<GridMapPoint | null>(null);
+  const [compendiumDragPreview, setCompendiumDragPreview] = useState<{
+    cell: GridMapPoint;
+    name: string;
+    color: string;
+    size: GridMapTokenSize;
+    portrait?: string;
+  } | null>(null);
+  const [statBlockOpen, setStatBlockOpen] = useState(false);
   const [tokenDrag, setTokenDrag] = useState<TokenDrag | null>(null);
   const [wallDraft, setWallDraft] = useState<WallDraft | null>(null);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
@@ -342,6 +379,15 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     () => (activeCharacter ? activeCharacter.sheets.flatMap((sheet) => sheet.widgets) : []),
     [activeCharacter],
   );
+  const compendiumItemById = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const section of getCompendiumSections(activeCharacter)) {
+      for (const item of section.items) {
+        map.set(item.id, item);
+      }
+    }
+    return map;
+  }, [activeCharacter]);
   const initiativeTrackerWidget = useMemo(() => {
     const activeSheet = activeCharacter?.sheets.find((sheet) => sheet.id === activeCharacter.activeSheetId);
     return activeSheet?.widgets.find((w) => w.type === 'INITIATIVE_TRACKER')
@@ -365,36 +411,63 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     return 0;
   }, [partyMembers]);
 
-  const addTokenToInitiative = useCallback((token: Pick<GridMapToken, 'name' | 'linkedParticipantId' | 'linkedInitiativeName' | 'attributes'>) => {
-    if (!initiativeTrackerWidget || isGuestSpectator) return false;
-    const entryName = (token.linkedInitiativeName || token.name).trim();
-    if (!entryName) return false;
-    const encounter = initiativeTrackerWidget.data.initiativeEncounter || [];
-    const flatBonus = getTokenInitiativeBonus(token);
-    const existingIndex = encounter.findIndex((entry) => entry.name.trim().toLowerCase() === entryName.toLowerCase());
-    if (existingIndex !== -1) {
-      if (encounter[existingIndex].flatBonus !== flatBonus) {
-        updateWidgetData(initiativeTrackerWidget.id, {
-          initiativeEncounter: encounter.map((entry, idx) => (idx === existingIndex ? { ...entry, flatBonus } : entry)),
-        });
-      }
-      return true;
-    }
-    updateWidgetData(initiativeTrackerWidget.id, {
-      initiativeEncounter: [
-        ...encounter,
-        {
+  const flashInitFeedback = useCallback((message: string) => {
+    setInitFeedback(message);
+    window.setTimeout(() => {
+      setInitFeedback((current) => (current === message ? null : current));
+    }, 2200);
+  }, []);
+
+  const addTokensToInitiative = useCallback((tokenList: ReadonlyArray<Pick<GridMapToken, 'name' | 'linkedParticipantId' | 'linkedInitiativeName' | 'attributes'>>) => {
+    if (!initiativeTrackerWidget || isGuestSpectator || tokenList.length === 0) return { added: 0, updated: 0 };
+    const nextEncounter = [...(initiativeTrackerWidget.data.initiativeEncounter || [])];
+    let added = 0;
+    let updated = 0;
+    let changed = false;
+
+    for (const token of tokenList) {
+      const entryName = (token.linkedInitiativeName || token.name).trim();
+      if (!entryName) continue;
+      const flatBonus = getTokenInitiativeBonus(token);
+      const existingIndex = nextEncounter.findIndex((entry) => entry.name.trim().toLowerCase() === entryName.toLowerCase());
+      if (existingIndex !== -1) {
+        if (nextEncounter[existingIndex].flatBonus !== flatBonus) {
+          nextEncounter[existingIndex] = { ...nextEncounter[existingIndex], flatBonus };
+          updated += 1;
+          changed = true;
+        }
+      } else {
+        nextEncounter.push({
           id: uuidv4(),
           name: entryName,
           diceFaces: 20,
           diceExpression: '1d20',
           flatBonus,
           isTemporary: true,
-        },
-      ],
-    });
+        });
+        added += 1;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      updateWidgetData(initiativeTrackerWidget.id, { initiativeEncounter: nextEncounter });
+    }
+    if (added > 0) {
+      flashInitFeedback(`Added ${added} to Initiative`);
+    } else if (updated > 0) {
+      flashInitFeedback(`Updated ${updated} in Initiative`);
+    } else {
+      flashInitFeedback(tokenList.length === 1 ? 'Already in Initiative' : 'All already in Initiative');
+    }
+    return { added, updated };
+  }, [flashInitFeedback, getTokenInitiativeBonus, initiativeTrackerWidget, isGuestSpectator, updateWidgetData]);
+
+  const addTokenToInitiative = useCallback((token: Pick<GridMapToken, 'name' | 'linkedParticipantId' | 'linkedInitiativeName' | 'attributes'>) => {
+    if (!initiativeTrackerWidget || isGuestSpectator) return false;
+    addTokensToInitiative([token]);
     return true;
-  }, [getTokenInitiativeBonus, initiativeTrackerWidget, isGuestSpectator, updateWidgetData]);
+  }, [addTokensToInitiative, initiativeTrackerWidget, isGuestSpectator]);
 
   const initiativeSummary = useMemo(() => collectInitiativeSummary(activeCharacter), [activeCharacter]);
   const healthBars = useMemo(
@@ -408,14 +481,21 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     [allCharacterWidgets, partyMembers, tokens],
   );
 
-  // Substitute dragged token's live snapped cell so fog dynamically parts in real time while dragging!
+  // Substitute dragged token(s)' live snapped cells so fog dynamically parts in real time while dragging!
   const liveVisionTokens = useMemo(() => {
     if (!tokenDrag) return resolvedTokens;
-    return resolvedTokens.map((token) => (
-      token.id === tokenDrag.tokenId
-        ? { ...token, column: tokenDrag.current.column, row: tokenDrag.current.row }
-        : token
-    ));
+    const deltaCol = tokenDrag.current.column - tokenDrag.origin.column;
+    const deltaRow = tokenDrag.current.row - tokenDrag.origin.row;
+    const movingSet = new Set(tokenDrag.movingTokenIds);
+    return resolvedTokens.map((token) => {
+      if (!movingSet.has(token.id)) return token;
+      const orig = tokenDrag.originsById[token.id] ?? { column: token.column, row: token.row };
+      return {
+        ...token,
+        column: Math.max(0, orig.column + deltaCol),
+        row: Math.max(0, orig.row + deltaRow),
+      };
+    });
   }, [resolvedTokens, tokenDrag]);
 
   const viewerVision = useMemo(() => {
@@ -524,10 +604,13 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   }, [canEditGmLayers, tool]);
 
   useEffect(() => {
-    if (selectedTokenId && !tokens.some((token) => token.id === selectedTokenId)) {
-      setSelectedTokenId(null);
-    }
-  }, [selectedTokenId, tokens]);
+    setSelectedTokenIds((current) => {
+      if (current.length === 0) return current;
+      const validIds = new Set(tokens.map((t) => t.id));
+      const next = current.filter((id) => validIds.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [tokens]);
 
   useEffect(() => {
     if (tool !== 'measure') setMeasurement(null);
@@ -899,7 +982,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       const cell = findOpenCell(draft.size || 'medium');
       const token: GridMapToken = { id: uuidv4(), ...draft, ...cell };
       commitScene([...tokens, token], walls);
-      setSelectedTokenId(token.id);
+      selectSingleToken(token.id);
       setTool('select');
     }
 
@@ -910,7 +993,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     if (tokenDialog?.mode !== 'edit') return;
     const { tokenId } = tokenDialog;
     commitScene(tokens.filter((token) => token.id !== tokenId), walls);
-    if (selectedTokenId === tokenId) setSelectedTokenId(null);
+    setSelectedTokenIds((current) => current.filter((id) => id !== tokenId));
     setTokenDialog(null);
   };
 
@@ -919,7 +1002,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     const token = findTokenAtPoint(point);
     if (token) {
       commitScene(tokens.filter((candidate) => candidate.id !== token.id), walls);
-      if (selectedTokenId === token.id) setSelectedTokenId(null);
+      setSelectedTokenIds((current) => current.filter((id) => id !== token.id));
       return;
     }
 
@@ -970,6 +1053,95 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     setTool('select');
   };
 
+  // Close stat-block popover when token selection clears or switches to a token without a Compendium link.
+  useEffect(() => {
+    if (!selectedTokenId) {
+      setStatBlockOpen(false);
+      return;
+    }
+    const token = tokens.find((t) => t.id === selectedTokenId);
+    if (!token?.sourceCompendiumItemId || !compendiumItemById.has(token.sourceCompendiumItemId)) {
+      setStatBlockOpen(false);
+    }
+  }, [compendiumItemById, selectedTokenId, tokens]);
+
+  // Listen for live drag-over & drop from the Compendium panel onto this Grid Map canvas.
+  useEffect(() => {
+    if (!canInteract || isGuestSpectator) return;
+
+    const toSnappedCell = (clientX: number, clientY: number, size: GridMapTokenSize): GridMapPoint | null => {
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const canvasPt = {
+        x: (clientX - rect.left) * (canvasSize.width / rect.width),
+        y: (clientY - rect.top) * (canvasSize.height / rect.height),
+      };
+      return snapTokenAnchor(screenToWorld(canvasPt), size);
+    };
+
+    const handleCompendiumDrag = (event: Event) => {
+      const detail = (event as CustomEvent<GridMapCompendiumDragDetail | null>).detail;
+      if (!detail || detail.widgetId !== widget.id) {
+        setCompendiumDragPreview(null);
+        return;
+      }
+      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken, gridMapDefaultTokenColor, detail.item.image);
+      const cell = toSnappedCell(detail.clientX, detail.clientY, config.size);
+      if (!cell) {
+        setCompendiumDragPreview(null);
+        return;
+      }
+      setCompendiumDragPreview({
+        cell,
+        name: detail.item.name,
+        color: config.color,
+        size: config.size,
+        portrait: config.image,
+      });
+    };
+
+    const handleCompendiumDrop = (event: Event) => {
+      const detail = (event as CustomEvent<GridMapCompendiumDropDetail>).detail;
+      if (!detail || detail.widgetId !== widget.id) return;
+      setCompendiumDragPreview(null);
+      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken, gridMapDefaultTokenColor, detail.item.image);
+      const cell = toSnappedCell(detail.clientX, detail.clientY, config.size);
+      if (!cell) return;
+      const token = createGridMapTokenFromCompendiumItem(detail.item, {
+        column: cell.column,
+        row: cell.row,
+        sectionDefaultToken: detail.sectionDefaultToken,
+        existingTokens: tokens,
+        defaultColor: gridMapDefaultTokenColor,
+      });
+      commitScene([...tokens, token], walls);
+      selectSingleToken(token.id);
+      setTool('select');
+    };
+
+    window.addEventListener(GRID_MAP_COMPENDIUM_DRAG_EVENT, handleCompendiumDrag);
+    window.addEventListener(GRID_MAP_COMPENDIUM_DROP_EVENT, handleCompendiumDrop);
+    return () => {
+      window.removeEventListener(GRID_MAP_COMPENDIUM_DRAG_EVENT, handleCompendiumDrag);
+      window.removeEventListener(GRID_MAP_COMPENDIUM_DROP_EVENT, handleCompendiumDrop);
+    };
+  }, [canInteract, canvasSize.height, canvasSize.width, commitScene, gridMapDefaultTokenColor, isGuestSpectator, screenToWorld, snapTokenAnchor, tokens, walls, widget.id]);
+
+  // Allow Escape to cancel Click-to-Place mode even when the canvas isn't focused.
+  useEffect(() => {
+    if (!pendingTokenPlacement) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPendingTokenPlacement(null);
+        setPlacementHoverCell(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingTokenPlacement, setPendingTokenPlacement]);
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!canInteract || (event.button !== 0 && event.button !== 1)) return;
     event.preventDefault();
@@ -989,24 +1161,35 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       return;
     }
 
-    if (pendingTokenPlacement && canEditGmLayers && event.button === 0) {
-      const cell = snapTokenAnchor(point, 'medium');
-      const token: GridMapToken = {
-        id: uuidv4(),
-        name: pendingTokenPlacement.name,
-        color: pendingTokenPlacement.color,
-        size: 'medium',
-        column: cell.column,
-        row: cell.row,
-        showName: true,
-        linkedParticipantId: pendingTokenPlacement.participantId,
-        linkedInitiativeName: pendingTokenPlacement.name,
-      };
+    if (pendingTokenPlacement && !isGuestSpectator && (canEditGmLayers || pendingTokenPlacement.kind === 'compendium') && event.button === 0) {
+      const targetSize = pendingTokenPlacement.size || 'medium';
+      const cell = snapTokenAnchor(point, targetSize);
+      const token: GridMapToken = pendingTokenPlacement.kind === 'compendium' && pendingTokenPlacement.compendiumItem
+        ? createGridMapTokenFromCompendiumItem(pendingTokenPlacement.compendiumItem, {
+          column: cell.column,
+          row: cell.row,
+          sectionDefaultToken: pendingTokenPlacement.compendiumSectionToken,
+          existingTokens: tokens,
+          defaultColor: gridMapDefaultTokenColor,
+        })
+        : {
+          id: uuidv4(),
+          name: pendingTokenPlacement.name,
+          color: pendingTokenPlacement.color,
+          size: targetSize,
+          column: cell.column,
+          row: cell.row,
+          showName: true,
+          linkedParticipantId: pendingTokenPlacement.participantId,
+          linkedInitiativeName: pendingTokenPlacement.name,
+        };
       commitScene([...tokens, token], walls);
-      setSelectedTokenId(token.id);
+      selectSingleToken(token.id);
       setTool('select');
-      setPendingTokenPlacement(null);
-      setPlacementHoverCell(null);
+      if (!pendingTokenPlacement.keepPlacing) {
+        setPendingTokenPlacement(null);
+        setPlacementHoverCell(null);
+      }
       releaseActivePointer();
       return;
     }
@@ -1052,30 +1235,71 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
 
     if (tool === 'select') {
       const token = findTokenAtPoint(point);
-      setSelectedTokenId(token?.id || null);
-      if (token && !isGuestSpectator) {
-        const center = getTokenCenter(token);
-        setTokenDrag({
-          pointerId: event.pointerId,
-          tokenId: token.id,
-          origin: { column: token.column, row: token.row },
-          current: { column: token.column, row: token.row },
-          pointerOffset: { x: point.x - center.x, y: point.y - center.y },
-          previewCenter: center,
-        });
+      const toggleModifier = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (token) {
+        if (toggleModifier) {
+          setSelectedTokenIds((current) => (
+            current.includes(token.id)
+              ? current.filter((id) => id !== token.id)
+              : [...current, token.id]
+          ));
+          releaseActivePointer();
+          return;
+        }
+        const activeGroup = selectedTokenIdSet.has(token.id) ? selectedTokenIds : [token.id];
+        if (!selectedTokenIdSet.has(token.id)) {
+          setSelectedTokenIds([token.id]);
+        }
+        if (!isGuestSpectator) {
+          const center = getTokenCenter(token);
+          const originsById: Record<string, GridMapPoint> = {};
+          for (const id of activeGroup) {
+            const member = tokens.find((t) => t.id === id);
+            if (member) originsById[id] = { column: member.column, row: member.row };
+          }
+          setTokenDrag({
+            pointerId: event.pointerId,
+            tokenId: token.id,
+            movingTokenIds: activeGroup,
+            originsById,
+            origin: { column: token.column, row: token.row },
+            current: { column: token.column, row: token.row },
+            pointerOffset: { x: point.x - center.x, y: point.y - center.y },
+            previewCenter: center,
+          });
+          return;
+        }
+        releaseActivePointer();
         return;
       }
-      if (!token && !isGuestSpectator) {
+
+      if (!isGuestSpectator) {
         const door = findDoorAtPoint(point);
         if (door) {
+          if (!toggleModifier) setSelectedTokenIds([]);
           releaseActivePointer();
           if (door.isOpen) {
             setDoorOpen(door.id, false);
           } else {
             setConfirmOpenDoorId(door.id);
           }
+          return;
         }
+        // Dragging on empty space starts a marquee multi-selection box!
+        const baseSelectedIds = toggleModifier ? selectedTokenIds : [];
+        if (!toggleModifier) setSelectedTokenIds([]);
+        setSelectionBox({
+          pointerId: event.pointerId,
+          start: point,
+          current: point,
+          additive: toggleModifier,
+          baseSelectedIds,
+        });
+        return;
       }
+
+      setSelectedTokenIds([]);
+      releaseActivePointer();
       return;
     }
 
@@ -1149,6 +1373,30 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       return;
     }
 
+    if (selectionBox?.pointerId === event.pointerId) {
+      event.preventDefault();
+      event.stopPropagation();
+      const nextBox = { ...selectionBox, current: point };
+      setSelectionBox(nextBox);
+      const minX = Math.min(nextBox.start.x, nextBox.current.x);
+      const maxX = Math.max(nextBox.start.x, nextBox.current.x);
+      const minY = Math.min(nextBox.start.y, nextBox.current.y);
+      const maxY = Math.max(nextBox.start.y, nextBox.current.y);
+      if (Math.hypot(maxX - minX, maxY - minY) >= 4) {
+        const boxedIds = visibleTokens
+          .filter((token) => {
+            const c = getTokenCenter(token);
+            return c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY;
+          })
+          .map((token) => token.id);
+        const merged = nextBox.additive
+          ? Array.from(new Set([...nextBox.baseSelectedIds, ...boxedIds]))
+          : boxedIds;
+        setSelectedTokenIds(merged);
+      }
+      return;
+    }
+
     if (tokenDrag?.pointerId === event.pointerId) {
       event.preventDefault();
       event.stopPropagation();
@@ -1176,8 +1424,8 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       return;
     }
 
-    if (pendingTokenPlacement && canEditGmLayers) {
-      const nextCell = snapTokenAnchor(point, 'medium');
+    if (pendingTokenPlacement && !isGuestSpectator && (canEditGmLayers || pendingTokenPlacement.kind === 'compendium')) {
+      const nextCell = snapTokenAnchor(point, pendingTokenPlacement.size || 'medium');
       setPlacementHoverCell((prev) => (prev && pointsEqual(prev, nextCell) ? prev : nextCell));
       return;
     }
@@ -1199,10 +1447,23 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
         commitScene(tokens, walls, true, templates, nextFog);
       }
       setFogDrag(null);
+    } else if (selectionBox?.pointerId === event.pointerId) {
+      setSelectionBox(null);
     } else if (tokenDrag?.pointerId === event.pointerId) {
       const destination = tokenDrag.current;
       if (!pointsEqual(tokenDrag.origin, destination)) {
-        const nextTokens = tokens.map((token) => token.id === tokenDrag.tokenId ? { ...token, ...destination } : token);
+        const deltaCol = destination.column - tokenDrag.origin.column;
+        const deltaRow = destination.row - tokenDrag.origin.row;
+        const movingSet = new Set(tokenDrag.movingTokenIds);
+        const nextTokens = tokens.map((token) => {
+          if (!movingSet.has(token.id)) return token;
+          const orig = tokenDrag.originsById[token.id] ?? { column: token.column, row: token.row };
+          return {
+            ...token,
+            column: Math.max(0, orig.column + deltaCol),
+            row: Math.max(0, orig.row + deltaRow),
+          };
+        });
         commitScene(nextTokens, walls);
       }
       setTokenDrag(null);
@@ -1236,6 +1497,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
 
   const cancelPointerGesture = () => {
     releaseActivePointer();
+    setSelectionBox(null);
     setTokenDrag(null);
     setWallDraft(null);
     setFogDrag(null);
@@ -1248,26 +1510,30 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     const previous = undoHistory[undoHistory.length - 1];
     if (!previous) return;
     setUndoHistory((history) => history.slice(0, -1));
-    setSelectedTokenId(null);
+    setSelectedTokenIds([]);
     commitScene(previous.tokens, previous.walls, false, previous.templates, previous.fogCells);
   };
 
   const clearScene = () => {
     commitScene([], [], true, [], []);
-    setSelectedTokenId(null);
+    setSelectedTokenIds([]);
     setShowClearConfirm(false);
   };
 
-  const moveSelectedToken = (columnDelta: number, rowDelta: number) => {
-    if (!selectedTokenId) return;
-    const selected = tokens.find((token) => token.id === selectedTokenId);
-    if (!selected) return;
-    const destination = {
-      column: Math.max(0, selected.column + columnDelta),
-      row: Math.max(0, selected.row + rowDelta),
-    };
-    if (pointsEqual(selected, destination)) return;
-    commitScene(tokens.map((token) => token.id === selected.id ? { ...token, ...destination } : token), walls);
+  const moveSelectedTokens = (columnDelta: number, rowDelta: number) => {
+    if (selectedTokenIds.length === 0) return;
+    let changed = false;
+    const nextTokens = tokens.map((token) => {
+      if (!selectedTokenIdSet.has(token.id)) return token;
+      const destination = {
+        column: Math.max(0, token.column + columnDelta),
+        row: Math.max(0, token.row + rowDelta),
+      };
+      if (!pointsEqual(token, destination)) changed = true;
+      return { ...token, ...destination };
+    });
+    if (!changed) return;
+    commitScene(nextTokens, walls);
   };
 
   const setZoomAroundPoint = useCallback((nextZoom: number, anchor: { x: number; y: number }) => {
@@ -1324,7 +1590,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   }, [handleWheel]);
 
   const handleCanvasKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
-    if (!canInteract || isGuestSpectator || !selectedTokenId) return;
+    if (!canInteract || isGuestSpectator || selectedTokenIds.length === 0) return;
     const movement: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
@@ -1333,14 +1599,17 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     };
     if (movement[event.key]) {
       event.preventDefault();
-      moveSelectedToken(...movement[event.key]);
-    } else if (event.key === 'Enter') {
+      moveSelectedTokens(...movement[event.key]);
+    } else if (event.key === 'Enter' && selectedTokenId) {
       event.preventDefault();
       openEditDialog(selectedTokenId);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setSelectedTokenIds([]);
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      commitScene(tokens.filter((token) => token.id !== selectedTokenId), walls);
-      setSelectedTokenId(null);
+      commitScene(tokens.filter((token) => !selectedTokenIdSet.has(token.id)), walls);
+      setSelectedTokenIds([]);
     }
   };
 
@@ -1678,9 +1947,27 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     }
 
     const accentColor = styles.getPropertyValue('--color-accent').trim() || '#2563eb';
-    const tokenCenters = new Map(visibleTokens.map((token) => [token.id, tokenDrag?.tokenId === token.id ? tokenDrag.previewCenter : getTokenCenter(token)]));
-    const drawOrder = tokenDrag
-      ? [...visibleTokens.filter((token) => token.id !== tokenDrag.tokenId), ...visibleTokens.filter((token) => token.id === tokenDrag.tokenId)]
+    const dragMovingSet = tokenDrag ? new Set(tokenDrag.movingTokenIds) : null;
+    const dragLeaderBaseCenter = tokenDrag
+      ? (() => {
+        const leader = visibleTokens.find((t) => t.id === tokenDrag.tokenId);
+        return leader ? getTokenCenter(leader) : null;
+      })()
+      : null;
+    const dragPixelDelta = tokenDrag && dragLeaderBaseCenter
+      ? { x: tokenDrag.previewCenter.x - dragLeaderBaseCenter.x, y: tokenDrag.previewCenter.y - dragLeaderBaseCenter.y }
+      : { x: 0, y: 0 };
+
+    const tokenCenters = new Map(visibleTokens.map((token) => {
+      if (tokenDrag?.tokenId === token.id) return [token.id, tokenDrag.previewCenter] as const;
+      const base = getTokenCenter(token);
+      if (dragMovingSet?.has(token.id)) {
+        return [token.id, { x: base.x + dragPixelDelta.x, y: base.y + dragPixelDelta.y }] as const;
+      }
+      return [token.id, base] as const;
+    }));
+    const drawOrder = dragMovingSet
+      ? [...visibleTokens.filter((token) => !dragMovingSet.has(token.id)), ...visibleTokens.filter((token) => dragMovingSet.has(token.id))]
       : visibleTokens;
 
     for (const token of drawOrder) {
@@ -1710,7 +1997,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
         radius,
         color: token.color,
         image: getTokenImage(token.image),
-        selected: token.id === selectedTokenId,
+        selected: selectedTokenIdSet.has(token.id),
         hovered: token.id === hoveredTokenId,
         accent: accentColor,
       });
@@ -1792,17 +2079,37 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       context.restore();
     }
 
-    // Ghost preview when the GM is placing a connected player's token onto a chosen cell.
-    if (pendingTokenPlacement && canEditGmLayers && placementHoverCell) {
-      const center = getCellCenter(placementHoverCell);
-      const radius = getTokenRadius('medium', gridMapGridType, gridMapGridSize);
+    // Ghost preview when placing a connected player or dragging/placing a Compendium enemy onto a chosen cell.
+    const activeGhost = compendiumDragPreview
+      ? compendiumDragPreview
+      : (pendingTokenPlacement && !isGuestSpectator && (canEditGmLayers || pendingTokenPlacement.kind === 'compendium') && placementHoverCell
+        ? {
+          cell: placementHoverCell,
+          name: pendingTokenPlacement.name,
+          color: pendingTokenPlacement.color,
+          size: pendingTokenPlacement.size || 'medium',
+          portrait: pendingTokenPlacement.portrait,
+        }
+        : null);
+
+    if (activeGhost) {
+      const ghostToken: GridMapToken = {
+        id: '__ghost__',
+        name: activeGhost.name,
+        color: activeGhost.color,
+        size: activeGhost.size,
+        column: activeGhost.cell.column,
+        row: activeGhost.cell.row,
+      };
+      const center = getTokenCenter(ghostToken);
+      const radius = getTokenRadius(activeGhost.size, gridMapGridType, gridMapGridSize);
       context.save();
       context.globalAlpha = 0.72;
       drawTokenBody(context, {
         center,
         radius,
-        color: pendingTokenPlacement.color,
-        image: getTokenImage(pendingTokenPlacement.portrait),
+        color: activeGhost.color,
+        image: getTokenImage(activeGhost.portrait),
         selected: false,
         hovered: true,
         accent: accentColor,
@@ -1816,6 +2123,26 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       context.stroke();
       context.setLineDash([]);
       context.restore();
+    }
+
+    // Marquee multi-selection box preview.
+    if (selectionBox) {
+      const rx = Math.min(selectionBox.start.x, selectionBox.current.x);
+      const ry = Math.min(selectionBox.start.y, selectionBox.current.y);
+      const rw = Math.abs(selectionBox.current.x - selectionBox.start.x);
+      const rh = Math.abs(selectionBox.current.y - selectionBox.start.y);
+      if (rw >= 3 || rh >= 3) {
+        context.save();
+        context.fillStyle = accentColor;
+        context.globalAlpha = 0.16;
+        context.fillRect(rx, ry, rw, rh);
+        context.globalAlpha = 0.9;
+        context.strokeStyle = accentColor;
+        context.lineWidth = 1.75 / mapZoom;
+        context.setLineDash([5 / mapZoom, 4 / mapZoom]);
+        context.strokeRect(rx, ry, rw, rh);
+        context.restore();
+      }
     }
 
     // Fog box drag preview.
@@ -1938,7 +2265,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       }
     }
     context.restore();
-  }, [aoeColor, calibrationBox.height, calibrationBox.left, calibrationBox.top, calibrationBox.width, calibrationCells, canEditGmLayers, canvasSize.height, canvasSize.width, fogAction, fogDrag, fogShape, fogVisibilityOptions, getCellCenter, getTokenCenter, getTokenImage, gridMapBackgroundColor, gridMapBackgroundImage, gridMapBackgroundOffsetX, gridMapBackgroundOffsetY, gridMapBackgroundOpacity, gridMapBackgroundWidthCells, gridMapCellDistance, gridMapDistanceUnit, gridMapFogEnabled, gridMapGridColor, gridMapGridLineWidth, gridMapGridOpacity, gridMapGridSize, gridMapGridStyle, gridMapGridType, gridMapMajorLineEvery, gridMapShowGrid, gridMapWallColor, gridMapWallWidth, hexRadius, hexVerticalSpacing, hoveredDoorId, hoveredTokenId, imageVersion, initiativeSummary.activeNames, isDoorVisibleToViewer, mapZoom, measureMode, measurement, measurementDistanceLabel, panOffset.x, panOffset.y, pendingTokenPlacement, placementHoverCell, selectedTokenId, sheetScale, templates, tokenDrag, tool, viewAsPlayer, visibleTokens, wallDraft, wallMode, walls]);
+  }, [aoeColor, calibrationBox.height, calibrationBox.left, calibrationBox.top, calibrationBox.width, calibrationCells, canEditGmLayers, canvasSize.height, canvasSize.width, compendiumDragPreview, fogAction, fogDrag, fogShape, fogVisibilityOptions, getCellCenter, getTokenCenter, getTokenImage, gridMapBackgroundColor, gridMapBackgroundImage, gridMapBackgroundOffsetX, gridMapBackgroundOffsetY, gridMapBackgroundOpacity, gridMapBackgroundWidthCells, gridMapCellDistance, gridMapDistanceUnit, gridMapFogEnabled, gridMapGridColor, gridMapGridLineWidth, gridMapGridOpacity, gridMapGridSize, gridMapGridStyle, gridMapGridType, gridMapMajorLineEvery, gridMapShowGrid, gridMapWallColor, gridMapWallWidth, hexRadius, hexVerticalSpacing, hoveredDoorId, hoveredTokenId, imageVersion, initiativeSummary.activeNames, isDoorVisibleToViewer, isGuestSpectator, mapZoom, measureMode, measurement, measurementDistanceLabel, panOffset.x, panOffset.y, pendingTokenPlacement, placementHoverCell, selectedTokenIdSet, selectionBox, sheetScale, templates, tokenDrag, tool, viewAsPlayer, visibleTokens, wallDraft, wallMode, walls]);
 
   useEffect(() => {
     drawCanvas();
@@ -1960,7 +2287,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
         <div className="mx-1 flex flex-shrink-0 flex-col gap-1">
           <div role="toolbar" aria-label="Grid map tools" className="flex flex-wrap items-center justify-center gap-1 rounded-button border border-theme-border bg-theme-background/80 p-1 shadow-sm">
             {/* Navigation */}
-            <Tooltip content="Select and move tokens">
+            <Tooltip content="Select and move tokens (drag box or Shift+click for multiple)">
               <button type="button" aria-label="Select and move tokens" aria-pressed={tool === 'select'} onClick={() => setTool('select')} onPointerDown={(event) => event.stopPropagation()} className={toolButtonClass(tool === 'select')}>
                 <PointerIcon className="w-4 h-4" />
               </button>
@@ -2271,7 +2598,12 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
         </div>
       )}
 
-      <div ref={canvasShellRef} className="relative min-h-0 flex-1 overflow-hidden rounded-theme border border-theme-border bg-theme-paper mx-1 mb-1">
+      <div
+        ref={canvasShellRef}
+        data-grid-map-drop-zone={canInteract && !isGuestSpectator ? 'true' : undefined}
+        data-grid-map-widget-id={widget.id}
+        className="relative min-h-0 flex-1 overflow-hidden rounded-theme border border-theme-border bg-theme-paper mx-1 mb-1"
+      >
         <canvas
           ref={canvasRef}
           data-camera-pan-ignore={canInteract ? 'true' : undefined}
@@ -2293,7 +2625,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
             if (!canInteract || isGuestSpectator || tool !== 'select') return;
             const token = findTokenAtPoint(screenToWorld(getCanvasPoint(event)));
             if (token) {
-              setSelectedTokenId(token.id);
+              selectSingleToken(token.id);
               openEditDialog(token.id);
             }
           }}
@@ -2301,7 +2633,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
           className={`block touch-none outline-none focus-visible:ring-2 focus-visible:ring-theme-accent focus-visible:ring-inset ${
             !canInteract
               ? 'cursor-default'
-              : pendingTokenPlacement && canEditGmLayers
+              : pendingTokenPlacement && !isGuestSpectator && (canEditGmLayers || pendingTokenPlacement.kind === 'compendium')
                 ? 'cursor-crosshair'
                 : tool === 'pan' || panDrag
                   ? 'cursor-grab active:cursor-grabbing'
@@ -2315,18 +2647,32 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
           }`}
         />
 
-        {canInteract && pendingTokenPlacement && canEditGmLayers && (
+        {canInteract && pendingTokenPlacement && !isGuestSpectator && (canEditGmLayers || pendingTokenPlacement.kind === 'compendium') && (
           <div
-            className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-button border border-theme-accent bg-theme-accent px-2.5 py-1 text-[11px] font-body font-semibold text-theme-paper shadow-theme"
+            className="absolute left-1/2 top-2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-button border border-theme-accent bg-theme-accent px-2.5 py-1 text-[11px] font-body font-semibold text-theme-paper shadow-theme"
             onPointerDown={(event) => event.stopPropagation()}
           >
             <span>Click a cell to place {pendingTokenPlacement.name}</span>
+            {pendingTokenPlacement.kind === 'compendium' && (
+              <label className="flex cursor-pointer items-center gap-1 rounded bg-black/15 px-1.5 py-0.5 text-[10px]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(pendingTokenPlacement.keepPlacing)}
+                  onChange={(event) => setPendingTokenPlacement({ ...pendingTokenPlacement, keepPlacing: event.target.checked })}
+                  className="h-3 w-3 accent-white"
+                />
+                Keep placing
+              </label>
+            )}
             <button
               type="button"
-              onClick={() => setPendingTokenPlacement(null)}
+              onClick={() => {
+                setPendingTokenPlacement(null);
+                setPlacementHoverCell(null);
+              }}
               className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-bold hover:bg-black/35"
             >
-              Cancel
+              {pendingTokenPlacement.keepPlacing ? 'Done' : 'Cancel'}
             </button>
           </div>
         )}
@@ -2410,38 +2756,156 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
           </div>
         )}
 
-        {canInteract && !isGuestSpectator && selectedTokenId && (() => {
-          const selectedToken = resolvedTokens.find((t) => t.id === selectedTokenId);
-          if (!selectedToken) return null;
-          return (
-            <div
-              className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-button border border-theme-border bg-theme-paper/95 px-2 py-1 text-[11px] font-body text-theme-ink shadow-theme backdrop-blur-sm"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: selectedToken.color }} aria-hidden="true" />
-              <span className="max-w-[110px] truncate font-bold">{selectedToken.name}</span>
-              <span className="mx-0.5 h-4 w-px bg-theme-border/60" aria-hidden="true" />
-              <button
-                type="button"
-                aria-label="Edit selected token"
-                onClick={() => openEditDialog(selectedTokenId)}
-                className="flex items-center gap-1 rounded-button px-1.5 py-0.5 font-semibold text-theme-ink hover:bg-theme-accent hover:text-theme-paper transition-colors"
+        {canInteract && !isGuestSpectator && selectedTokenIds.length > 0 && (() => {
+          const selectedTokensList = resolvedTokens.filter((t) => selectedTokenIdSet.has(t.id));
+          if (selectedTokensList.length === 0) return null;
+          if (selectedTokensList.length > 1) {
+            return (
+              <div
+                className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-1 rounded-button border border-theme-border bg-theme-paper/95 px-2 py-1 text-[11px] font-body text-theme-ink shadow-theme backdrop-blur-sm"
+                onPointerDown={(event) => event.stopPropagation()}
               >
-                <PencilIcon className="h-3 w-3" />
-                <span>Edit</span>
-              </button>
-              {initiativeTrackerWidget && canEditGmLayers && (
+                <span className="font-bold tabular-nums">{selectedTokensList.length} tokens selected</span>
+                <span className="mx-0.5 h-4 w-px bg-theme-border/60" aria-hidden="true" />
+                {initiativeTrackerWidget && canEditGmLayers && (
+                  <button
+                    type="button"
+                    aria-label={`Add all ${selectedTokensList.length} selected tokens to Initiative Tracker`}
+                    onClick={() => addTokensToInitiative(selectedTokensList)}
+                    className="flex items-center gap-1 rounded-button bg-theme-accent px-2 py-0.5 font-semibold text-theme-paper hover:bg-theme-accent-hover transition-colors"
+                  >
+                    <Swords className="h-3 w-3" />
+                    <span>Add all to Initiative ({selectedTokensList.length})</span>
+                  </button>
+                )}
+                {initFeedback && (
+                  <span role="status" className="rounded bg-green-600/20 px-1.5 py-0.5 text-[10px] font-semibold text-green-600 dark:text-green-400">
+                    {initFeedback}
+                  </span>
+                )}
                 <button
                   type="button"
-                  aria-label="Add selected token to Initiative Tracker"
-                  onClick={() => addTokenToInitiative(selectedToken)}
+                  aria-label="Clear token selection"
+                  onClick={() => setSelectedTokenIds([])}
+                  className="flex h-5 w-5 items-center justify-center rounded-button text-theme-muted hover:bg-theme-background hover:text-theme-ink"
+                  title="Clear selection (Esc)"
+                >
+                  <XIcon className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          }
+          const selectedToken = selectedTokensList[0];
+          const linkedCompendiumItem = selectedToken.sourceCompendiumItemId
+            ? compendiumItemById.get(selectedToken.sourceCompendiumItemId)
+            : undefined;
+          const statBlockFields = linkedCompendiumItem
+            ? linkedCompendiumItem.fields.filter((f) => f.name.trim() && String(f.value) !== '' && f.value !== false && !(f.reserved === 'weight' && Number(f.value) === 0))
+            : [];
+          return (
+            <>
+              {statBlockOpen && linkedCompendiumItem && (
+                <div
+                  role="region"
+                  aria-label={`${selectedToken.name} stat block`}
+                  className="absolute right-2 top-2 z-20 flex max-h-[calc(100%-3.5rem)] w-64 max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-theme border border-theme-border bg-theme-paper/95 text-theme-ink shadow-theme backdrop-blur-sm font-body text-xs"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onWheel={(event) => event.stopPropagation()}
+                >
+                  <header className="flex items-center justify-between gap-2 border-b border-theme-border bg-theme-background/70 px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <h4 className="truncate font-heading text-xs font-bold">{selectedToken.name}</h4>
+                      {linkedCompendiumItem.name.trim().toLowerCase() !== selectedToken.name.trim().toLowerCase() && (
+                        <p className="truncate text-[10px] text-theme-muted">{linkedCompendiumItem.name}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStatBlockOpen(false)}
+                      aria-label="Close stat block"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-button text-theme-muted hover:bg-theme-accent hover:text-theme-paper"
+                    >
+                      <XIcon className="h-3.5 w-3.5" />
+                    </button>
+                  </header>
+                  <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+                    {linkedCompendiumItem.image && linkedCompendiumItem.image.startsWith('data:image/') && (
+                      <img
+                        src={linkedCompendiumItem.image}
+                        alt={linkedCompendiumItem.name}
+                        className="max-h-32 w-full rounded-button border border-theme-border/60 bg-theme-background object-contain"
+                      />
+                    )}
+                    {statBlockFields.length > 0 && (
+                      <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
+                        {statBlockFields.map((field) => (
+                          <div key={field.id} className="rounded border border-theme-border/50 bg-theme-background/60 px-1.5 py-1">
+                            <dt className="truncate text-[9px] font-bold uppercase tracking-wide text-theme-muted">{field.name}</dt>
+                            <dd className="truncate font-semibold text-theme-ink">
+                              {field.type === 'checkbox' ? 'Yes' : String(field.value)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                    {linkedCompendiumItem.description?.trim() && (
+                      <div className="notes-rich-text__content !min-h-0 !p-0 !text-[11px] leading-snug border-t border-theme-border/50 pt-2">
+                        <InlineDiceRichText html={linkedCompendiumItem.description} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              <div
+                className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-button border border-theme-border bg-theme-paper/95 px-2 py-1 text-[11px] font-body text-theme-ink shadow-theme backdrop-blur-sm"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: selectedToken.color }} aria-hidden="true" />
+                <span className="max-w-[110px] truncate font-bold">{selectedToken.name}</span>
+                <span className="mx-0.5 h-4 w-px bg-theme-border/60" aria-hidden="true" />
+                {linkedCompendiumItem && (
+                  <button
+                    type="button"
+                    aria-label="View stat block"
+                    aria-pressed={statBlockOpen}
+                    onClick={() => setStatBlockOpen((open) => !open)}
+                    className={`flex items-center gap-1 rounded-button px-1.5 py-0.5 font-semibold transition-colors ${
+                      statBlockOpen
+                        ? 'bg-theme-accent text-theme-paper'
+                        : 'text-theme-ink hover:bg-theme-accent hover:text-theme-paper'
+                    }`}
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    <span>Stat Block</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Edit selected token"
+                  onClick={() => openEditDialog(selectedToken.id)}
                   className="flex items-center gap-1 rounded-button px-1.5 py-0.5 font-semibold text-theme-ink hover:bg-theme-accent hover:text-theme-paper transition-colors"
                 >
-                  <Swords className="h-3 w-3" />
-                  <span>Initiative</span>
+                  <PencilIcon className="h-3 w-3" />
+                  <span>Edit</span>
                 </button>
-              )}
-            </div>
+                {initiativeTrackerWidget && canEditGmLayers && (
+                  <button
+                    type="button"
+                    aria-label="Add selected token to Initiative Tracker"
+                    onClick={() => addTokenToInitiative(selectedToken)}
+                    className="flex items-center gap-1 rounded-button px-1.5 py-0.5 font-semibold text-theme-ink hover:bg-theme-accent hover:text-theme-paper transition-colors"
+                  >
+                    <Swords className="h-3 w-3" />
+                    <span>Initiative</span>
+                  </button>
+                )}
+                {initFeedback && (
+                  <span role="status" className="rounded bg-green-600/20 px-1.5 py-0.5 text-[10px] font-semibold text-green-600 dark:text-green-400">
+                    {initFeedback}
+                  </span>
+                )}
+              </div>
+            </>
           );
         })()}
 

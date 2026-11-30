@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CompendiumSection,
+  CompendiumTokenConfig,
+  GridMapTokenSize,
   InventoryFieldTemplate,
   InventoryFieldType,
   InventoryItem,
   InventoryItemField,
 } from '../../types';
+import { TOKEN_SIZES, TOKEN_SIZE_NAMES, readCompendiumItemImage, readTokenImage } from '../../utils/gridMapTokens';
+import { resolveCompendiumTokenConfig } from '../../utils/compendiumToken';
 import {
   coerceInventoryFieldValue,
   createInventoryItem,
@@ -21,7 +25,7 @@ import {
 import { usePointerReorder } from '../../hooks';
 import { useStore } from '../../store/useStore';
 import { createCompendiumEntryFromItem, getCompendiumSections, instantiateCompendiumItem } from '../../utils/compendium';
-import { GripVerticalIcon, PlusIcon, TrashIcon, XIcon } from '../icons';
+import { GripVerticalIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from '../icons';
 import { TextFormulaControls } from '../editors/TextFormulaControls';
 import { RichTextField } from '../RichTextField';
 import { Tooltip } from '../Tooltip';
@@ -48,6 +52,12 @@ interface InventoryItemDialogProps {
   allowCompendium?: boolean;
   /** Offers an optional standard weight attribute instead of a fixed default one. Used by the compendium panel. */
   optionalWeight?: boolean;
+  /** Offers an optional compressed item/entry image picker. */
+  allowImage?: boolean;
+  /** Offers Grid Map token appearance/visibility settings (used for Compendium entries / enemies). */
+  allowTokenSettings?: boolean;
+  /** Optional section-level default token settings inherited unless overridden on this entry. */
+  sectionDefaultToken?: CompendiumTokenConfig;
 }
 
 const FIELD_TYPES: { value: Exclude<InventoryFieldType, 'textarea'>; label: string }[] = [
@@ -70,6 +80,9 @@ export default function InventoryItemDialog({
   allowQuantity = true,
   allowCompendium = true,
   optionalWeight = false,
+  allowImage = false,
+  allowTokenSettings = false,
+  sectionDefaultToken,
 }: InventoryItemDialogProps) {
   const nounLabel = noun.charAt(0).toUpperCase() + noun.slice(1);
   const nounPlural = noun === 'entry' ? 'entries' : `${noun}s`;
@@ -82,6 +95,11 @@ export default function InventoryItemDialog({
   });
   const [addMultiple, setAddMultiple] = useState(false);
   const [descriptionEnabled, setDescriptionEnabled] = useState(() => Boolean(item?.description?.trim()));
+  const [tokenSectionOpen, setTokenSectionOpen] = useState(() => Boolean(item?.token || sectionDefaultToken));
+  const [itemImageError, setItemImageError] = useState<string | null>(null);
+  const itemImageInputRef = useRef<HTMLInputElement>(null);
+  const [tokenImageError, setTokenImageError] = useState<string | null>(null);
+  const tokenFileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [effectsValid, setEffectsValid] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -348,6 +366,64 @@ export default function InventoryItemDialog({
             />
           </label>
 
+          {(allowImage || Boolean(draft.image)) && (
+            <div>
+              <span className="mb-1 block text-xs font-semibold">
+                Image <span className="font-normal text-theme-muted">(optional, auto-compressed)</span>
+              </span>
+              <div className="flex items-center gap-2.5">
+                {draft.image && draft.image.startsWith('data:image/') && (
+                  <img
+                    src={draft.image}
+                    alt={draft.name || `${nounLabel} preview`}
+                    className="h-12 w-12 shrink-0 rounded-button border border-theme-border bg-theme-background object-cover"
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => itemImageInputRef.current?.click()}
+                    className="widget-control flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
+                  >
+                    <UploadIcon className="h-3.5 w-3.5" />
+                    {draft.image ? 'Replace image' : 'Upload image'}
+                  </button>
+                  {draft.image && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft((current) => ({ ...current, image: undefined }))}
+                      className="widget-control flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                    >
+                      <TrashIcon className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={itemImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  aria-label={`Upload ${noun} image`}
+                  className="hidden"
+                  tabIndex={-1}
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    try {
+                      const compressed = await readCompendiumItemImage(file);
+                      setDraft((current) => ({ ...current, image: compressed }));
+                      setItemImageError(null);
+                    } catch {
+                      setItemImageError('That image could not be loaded.');
+                    }
+                  }}
+                />
+              </div>
+              {itemImageError && <p role="alert" className="mt-1 text-xs text-red-500">{itemImageError}</p>}
+            </div>
+          )}
+
           {showCompendiumPicker && (
             <label className="block">
               <span className="mb-0.5 block text-xs font-semibold">From compendium</span>
@@ -553,6 +629,152 @@ export default function InventoryItemDialog({
               ))}
             </div>
           </section>
+
+          {allowTokenSettings && (() => {
+            const effectiveToken = resolveCompendiumTokenConfig(draft.token, sectionDefaultToken, '#dc2626', draft.image);
+            const updateToken = (changes: Partial<CompendiumTokenConfig>) => {
+              setDraft((current) => ({
+                ...current,
+                token: {
+                  ...current.token,
+                  ...changes,
+                },
+              }));
+            };
+            const handleTokenImagePicked = async (event: ChangeEvent<HTMLInputElement>) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              try {
+                updateToken({ image: await readTokenImage(file) });
+                setTokenImageError(null);
+              } catch {
+                setTokenImageError('That image could not be loaded.');
+              }
+            };
+            return (
+              <section className="rounded-theme border border-theme-border bg-theme-background/40 p-2.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2 font-heading text-xs font-bold">
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/70 text-[10px] font-bold text-white"
+                      style={{ backgroundColor: effectiveToken.color }}
+                    >
+                      {effectiveToken.image
+                        ? <img src={effectiveToken.image} alt="" className="h-full w-full object-cover" />
+                        : (draft.name.trim()[0] || '?').toUpperCase()}
+                    </span>
+                    <span>Map Token (Grid Map)</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={tokenSectionOpen}
+                    onChange={(event) => setTokenSectionOpen(event.target.checked)}
+                    className="h-4 w-4 accent-theme-accent"
+                  />
+                </label>
+                {tokenSectionOpen && (
+                  <div className="mt-2.5 space-y-2.5 border-t border-theme-border/60 pt-2.5">
+                    <div className="grid grid-cols-[auto_1fr_auto] items-end gap-2">
+                      <label className="block">
+                        <span className="mb-0.5 block text-[11px] font-medium text-theme-muted">Color</span>
+                        <span
+                          className="relative block h-8 w-11 cursor-pointer overflow-hidden rounded-button border border-theme-border"
+                          style={{ backgroundColor: effectiveToken.color }}
+                        >
+                          <input
+                            type="color"
+                            aria-label="Token color"
+                            value={effectiveToken.color}
+                            onChange={(event) => updateToken({ color: event.target.value })}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          />
+                        </span>
+                      </label>
+                      <label className="block">
+                        <span className="mb-0.5 block text-[11px] font-medium text-theme-muted">Size</span>
+                        <select
+                          aria-label="Token size"
+                          value={effectiveToken.size}
+                          onChange={(event) => updateToken({ size: event.target.value as GridMapTokenSize })}
+                          className={inputClass}
+                        >
+                          {TOKEN_SIZES.map((sizeOpt) => (
+                            <option key={sizeOpt} value={sizeOpt}>{TOKEN_SIZE_NAMES[sizeOpt]}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block w-24">
+                        <span className="mb-0.5 block text-[11px] font-medium text-theme-muted">Vision (cells)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={30}
+                          placeholder="Default"
+                          aria-label="Token vision range"
+                          value={draft.token?.visionRadius ?? ''}
+                          onChange={(event) => {
+                            const raw = event.target.value.trim();
+                            updateToken({ visionRadius: raw === '' ? undefined : Math.max(0, Math.min(30, Number(raw) || 0)) });
+                          }}
+                          className={inputClass}
+                        />
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => tokenFileInputRef.current?.click()}
+                        className="widget-control flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                      >
+                        <UploadIcon className="h-3 w-3" />
+                        {effectiveToken.image ? 'Replace token image' : 'Token image'}
+                      </button>
+                      {draft.token?.image && (
+                        <button
+                          type="button"
+                          onClick={() => updateToken({ image: undefined })}
+                          className="widget-control flex items-center gap-1 px-2 py-1 text-[11px]"
+                        >
+                          <TrashIcon className="h-3 w-3" />
+                          Remove
+                        </button>
+                      )}
+                      <input
+                        ref={tokenFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        tabIndex={-1}
+                        onChange={(event) => void handleTokenImagePicked(event)}
+                      />
+                      {tokenImageError && <span className="text-[11px] text-red-500">{tokenImageError}</span>}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={effectiveToken.hpGmOnly}
+                          onChange={(event) => updateToken({ hpGmOnly: event.target.checked })}
+                          className="h-3.5 w-3.5 accent-theme-accent"
+                        />
+                        Hide HP &amp; stats from players (GM only)
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(effectiveToken.hidden)}
+                          onChange={(event) => updateToken({ hidden: event.target.checked })}
+                          className="h-3.5 w-3.5 accent-theme-accent"
+                        />
+                        Start hidden on map (ambush)
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {!isEditing && allowAddMultiple && (
             <AddMultipleToggle checked={addMultiple} onChange={setAddMultiple} label={`Keep adding ${nounPlural}`} />

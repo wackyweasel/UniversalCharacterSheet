@@ -85,6 +85,8 @@ export interface GridMapToken extends GridMapPoint {
   linkedHealthWidgetId?: string;
   /** Vision range in grid cells for dynamic Fog of War. Undefined uses the map default; 0 disables vision. */
   visionRadius?: number;
+  /** Optional link back to the Compendium entry this token was spawned from (enables quick stat-block peek). */
+  sourceCompendiumItemId?: string;
   attributes?: GridMapTokenAttribute[];
 }
 
@@ -197,10 +199,22 @@ export interface InventoryItemField {
   templateId?: string;
 }
 
+export interface CompendiumTokenConfig {
+  color?: string;
+  size?: GridMapTokenSize;
+  image?: string;
+  hidden?: boolean;
+  visionRadius?: number;
+  /** When true (default for monsters), auto-generated HP bars start hidden from players (GM only). */
+  hpGmOnly?: boolean;
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
   quantity?: number;
+  /** Optional compressed data URL image for this entry/item (stripped from telemetry & image-excluded raw exports). */
+  image?: string;
   /** Rich text (HTML), shown collapsed on the item card. */
   description?: string;
   fields: InventoryItemField[];
@@ -208,6 +222,8 @@ export interface InventoryItem {
   active?: boolean;
   /** Only set on items held by an inventory slots widget: the slot the item sits in. */
   slotId?: string;
+  /** Optional Grid Map token defaults when dropping this Compendium entry onto a battlemap. */
+  token?: CompendiumTokenConfig;
 }
 
 export type NumericTargetCollection =
@@ -254,6 +270,10 @@ export interface CompendiumSection {
   id: string;
   name: string;
   items: InventoryItem[];
+  /** Optional stat-block / attribute template pre-populated when creating new entries in this section. */
+  defaultFields?: InventoryFieldTemplate[];
+  /** Optional default Grid Map token settings inherited by entries in this section. */
+  defaultToken?: CompendiumTokenConfig;
 }
 
 export interface InventoryEncumbranceSettings {

@@ -1,8 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MapPin, SlidersHorizontal } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { useSessionStore } from '../store/useSessionStore';
 import { useCompendiumPanelStore } from '../store/useCompendiumPanelStore';
 import { getTutorialStepIndex, isTutorialStep, TUTORIAL_STEPS, useTutorialStore } from '../store/useTutorialStore';
-import type { CompendiumSection, InventoryFieldTemplate, InventoryItem } from '../types';
+import type {
+  CompendiumSection,
+  CompendiumTokenConfig,
+  GridMapTokenSize,
+  InventoryFieldTemplate,
+  InventoryFieldType,
+  InventoryItem,
+} from '../types';
 import {
   compendiumItemMatches,
   describeCompendiumImport,
@@ -12,7 +21,16 @@ import {
   serializeCompendium,
   type CompendiumImportMode,
 } from '../utils/compendium';
-import { duplicateInventoryItem } from '../utils/inventory';
+import {
+  COMPENDIUM_TEMPLATE_PRESETS,
+  resolveCompendiumTokenConfig,
+} from '../utils/compendiumToken';
+import { TOKEN_SIZES, TOKEN_SIZE_NAMES } from '../utils/gridMapTokens';
+import {
+  coerceInventoryFieldValue,
+  createInventoryFieldTemplate,
+  duplicateInventoryItem,
+} from '../utils/inventory';
 import { useCompendiumItemDrag } from '../hooks/useCompendiumItemDrag';
 import InventoryItemDialog from './widgets/InventoryItemDialog';
 import { InlineDiceRichText } from './InlineDiceRichText';
@@ -69,7 +87,8 @@ function useIsBottomLayout(): boolean {
 }
 
 function ExportDialog({ sections, onClose }: { sections: CompendiumSection[]; onClose: () => void }) {
-  const text = useMemo(() => serializeCompendium(sections), [sections]);
+  const [excludeImages, setExcludeImages] = useState(true);
+  const text = useMemo(() => serializeCompendium(sections, { excludeImages }), [excludeImages, sections]);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -92,9 +111,20 @@ function ExportDialog({ sections, onClose }: { sections: CompendiumSection[]; on
         onFocus={(event) => event.currentTarget.select()}
         className="h-56 w-full resize-none rounded-button border border-theme-border bg-theme-background p-2 font-mono text-xs text-theme-ink focus:outline-none"
       />
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={() => downloadText('compendium.json', text)} className={buttonClass}>Download file</button>
-        <button type="button" onClick={handleCopy} className={primaryButtonClass}>{copied ? 'Copied!' : 'Copy to Clipboard'}</button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs font-body text-theme-ink">
+          <input
+            type="checkbox"
+            checked={excludeImages}
+            onChange={(event) => setExcludeImages(event.target.checked)}
+            className="h-3.5 w-3.5 accent-theme-accent"
+          />
+          Exclude images
+        </label>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => downloadText('compendium.json', text)} className={buttonClass}>Download file</button>
+          <button type="button" onClick={handleCopy} className={primaryButtonClass}>{copied ? 'Copied!' : 'Copy to Clipboard'}</button>
+        </div>
       </div>
     </ModalShell>
   );
@@ -163,8 +193,256 @@ function ImportDialog({ initialText, onImport, onClose }: { initialText: string;
   );
 }
 
+const TEMPLATE_FIELD_TYPES: { value: Exclude<InventoryFieldType, 'textarea'>; label: string }[] = [
+  { value: 'text', label: 'Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'checkbox', label: 'Checkbox' },
+];
+
+function SectionTemplateDialog({
+  section,
+  onSave,
+  onClose,
+}: {
+  section: CompendiumSection;
+  onSave: (template: { defaultFields?: InventoryFieldTemplate[]; defaultToken?: CompendiumTokenConfig }) => void;
+  onClose: () => void;
+}) {
+  const [fields, setFields] = useState<InventoryFieldTemplate[]>(() => (section.defaultFields || []).map((f) => ({ ...f })));
+  const [tokenEnabled, setTokenEnabled] = useState<boolean>(() => Boolean(section.defaultToken));
+  const [tokenDraft, setTokenDraft] = useState<CompendiumTokenConfig>(() => ({
+    color: section.defaultToken?.color || '#dc2626',
+    size: section.defaultToken?.size || 'medium',
+    hidden: section.defaultToken?.hidden ?? false,
+    hpGmOnly: section.defaultToken?.hpGmOnly ?? true,
+  }));
+
+  const addField = () => {
+    setFields((current) => [...current, { ...createInventoryFieldTemplate('', 'number'), defaultValue: 0 }]);
+  };
+
+  const updateField = (id: string, changes: Partial<InventoryFieldTemplate>) => {
+    setFields((current) => current.map((f) => (f.id === id ? { ...f, ...changes } : f)));
+  };
+
+  const removeField = (id: string) => {
+    setFields((current) => current.filter((f) => f.id !== id));
+  };
+
+  const applyPreset = (presetId: string) => {
+    const preset = COMPENDIUM_TEMPLATE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setFields(preset.fields());
+    setTokenEnabled(true);
+    setTokenDraft({
+      color: preset.token.color || '#dc2626',
+      size: preset.token.size || 'medium',
+      hidden: preset.token.hidden ?? false,
+      hpGmOnly: preset.token.hpGmOnly ?? true,
+    });
+  };
+
+  const handleSave = () => {
+    const cleaned = fields
+      .map((field) => ({ ...field, name: field.name.trim() }))
+      .filter((field) => field.name.length > 0);
+    onSave({
+      defaultFields: cleaned.length > 0 ? cleaned : undefined,
+      defaultToken: tokenEnabled ? tokenDraft : undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <ModalShell title={`Template for “${section.name}”`} titleId="compendium-template-title" onClose={onClose}>
+      <p className="text-xs text-theme-muted font-body">
+        Define default stat-block attributes and map token settings. Every new entry added to this section starts pre-filled with these fields — ready to drag onto a Grid Map.
+      </p>
+
+      <div className="space-y-1.5">
+        <span className="block text-[11px] font-bold uppercase tracking-wider text-theme-muted font-body">Quick presets</span>
+        <div className="flex flex-wrap gap-1.5">
+          {COMPENDIUM_TEMPLATE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => applyPreset(preset.id)}
+              className="rounded-button border border-theme-border bg-theme-background px-2 py-1 text-xs font-semibold text-theme-ink hover:border-theme-accent hover:bg-theme-accent/10"
+            >
+              {preset.label}
+            </button>
+          ))}
+          {(fields.length > 0 || tokenEnabled) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFields([]);
+                setTokenEnabled(false);
+              }}
+              className="rounded-button border border-theme-border px-2 py-1 text-xs text-theme-muted hover:text-red-500"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold font-heading text-theme-ink">Default stat-block fields</span>
+          <button type="button" onClick={addField} className={buttonClass}>
+            <PlusIcon className="h-3.5 w-3.5" /> Add field
+          </button>
+        </div>
+
+        {fields.length === 0 ? (
+          <p className="rounded-button border border-dashed border-theme-border px-3 py-3 text-center text-xs text-theme-muted font-body">
+            No template fields yet. Pick a preset above or click “Add field”.
+          </p>
+        ) : (
+          <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
+            {fields.map((field) => (
+              <div key={field.id} className="grid grid-cols-[minmax(0,1fr)_88px_76px_auto] items-center gap-1.5">
+                <input
+                  aria-label="Template field name"
+                  value={field.name}
+                  placeholder="e.g. HP, AC, Init"
+                  onChange={(event) => updateField(field.id, { name: event.target.value })}
+                  className={`${inputClass} !h-8 !text-xs`}
+                />
+                <select
+                  aria-label="Template field type"
+                  value={field.type === 'textarea' ? 'text' : field.type}
+                  onChange={(event) => {
+                    const nextType = event.target.value as InventoryFieldType;
+                    updateField(field.id, {
+                      type: nextType,
+                      defaultValue: coerceInventoryFieldValue(field.defaultValue ?? '', nextType),
+                    });
+                  }}
+                  className={`${inputClass} !h-8 !px-1.5 !text-xs`}
+                >
+                  {TEMPLATE_FIELD_TYPES.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                {field.type === 'checkbox' ? (
+                  <label className="flex h-8 cursor-pointer items-center justify-center rounded-button border border-theme-border bg-theme-background text-xs">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(field.defaultValue)}
+                      onChange={(event) => updateField(field.id, { defaultValue: event.target.checked })}
+                      className="h-3.5 w-3.5 accent-theme-accent"
+                    />
+                  </label>
+                ) : (
+                  <input
+                    aria-label="Default value"
+                    type={field.type === 'number' ? 'number' : 'text'}
+                    placeholder="Default"
+                    value={field.defaultValue === undefined ? '' : String(field.defaultValue)}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      updateField(field.id, {
+                        defaultValue: field.type === 'number'
+                          ? (raw.trim() === '' ? 0 : Number(raw))
+                          : raw,
+                      });
+                    }}
+                    className={`${inputClass} !h-8 !px-2 !text-xs`}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeField(field.id)}
+                  aria-label={`Remove ${field.name || 'field'}`}
+                  className={`${iconButtonClass} hover:!bg-red-500 hover:!text-white`}
+                >
+                  <TrashIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-theme border border-theme-border bg-theme-background/50 p-2.5">
+        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold font-heading text-theme-ink">
+          <span>Default Grid Map token style</span>
+          <input
+            type="checkbox"
+            checked={tokenEnabled}
+            onChange={(event) => setTokenEnabled(event.target.checked)}
+            className="h-4 w-4 accent-theme-accent"
+          />
+        </label>
+        {tokenEnabled && (
+          <div className="mt-2 space-y-2 border-t border-theme-border/60 pt-2">
+            <div className="grid grid-cols-[auto_1fr] items-end gap-2">
+              <label className="block">
+                <span className="mb-0.5 block text-[11px] text-theme-muted">Color</span>
+                <span
+                  className="relative block h-8 w-11 cursor-pointer overflow-hidden rounded-button border border-theme-border"
+                  style={{ backgroundColor: tokenDraft.color || '#dc2626' }}
+                >
+                  <input
+                    type="color"
+                    aria-label="Default token color"
+                    value={tokenDraft.color || '#dc2626'}
+                    onChange={(event) => setTokenDraft((cur) => ({ ...cur, color: event.target.value }))}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </span>
+              </label>
+              <label className="block">
+                <span className="mb-0.5 block text-[11px] text-theme-muted">Size</span>
+                <select
+                  aria-label="Default token size"
+                  value={tokenDraft.size || 'medium'}
+                  onChange={(event) => setTokenDraft((cur) => ({ ...cur, size: event.target.value as GridMapTokenSize }))}
+                  className={`${inputClass} !h-8 !text-xs`}
+                >
+                  {TOKEN_SIZES.map((s) => (
+                    <option key={s} value={s}>{TOKEN_SIZE_NAMES[s]}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={tokenDraft.hpGmOnly !== false}
+                  onChange={(event) => setTokenDraft((cur) => ({ ...cur, hpGmOnly: event.target.checked }))}
+                  className="h-3.5 w-3.5 accent-theme-accent"
+                />
+                Hide HP &amp; stats from players (GM only)
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(tokenDraft.hidden)}
+                  onChange={(event) => setTokenDraft((cur) => ({ ...cur, hidden: event.target.checked }))}
+                  className="h-3.5 w-3.5 accent-theme-accent"
+                />
+                Start hidden on map (ambush)
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={buttonClass}>Cancel</button>
+        <button type="button" onClick={handleSave} className={primaryButtonClass}>Save template</button>
+      </div>
+    </ModalShell>
+  );
+}
+
 type DialogState =
   | { kind: 'item'; sectionId: string; item?: InventoryItem }
+  | { kind: 'template'; sectionId: string }
   | { kind: 'export' }
   | { kind: 'import'; text: string }
   | null;
@@ -178,12 +456,20 @@ export default function CompendiumPanel() {
   const addSection = useStore((state) => state.addCompendiumSection);
   const renameSection = useStore((state) => state.renameCompendiumSection);
   const deleteSection = useStore((state) => state.deleteCompendiumSection);
+  const updateSectionTemplate = useStore((state) => state.updateCompendiumSectionTemplate);
   const saveItem = useStore((state) => state.saveCompendiumItem);
   const deleteItem = useStore((state) => state.deleteCompendiumItem);
   const moveItem = useStore((state) => state.moveCompendiumItem);
   const importSections = useStore((state) => state.importCompendiumSections);
   const undo = useStore((state) => state.undo);
+  const pendingTokenPlacement = useSessionStore((state) => state.pendingTokenPlacement);
+  const setPendingTokenPlacement = useSessionStore((state) => state.setPendingTokenPlacement);
   const tutorialStepId = useTutorialStore((state) => state.tutorialStep === null ? undefined : TUTORIAL_STEPS[state.tutorialStep]?.id);
+  const hasActiveGridMap = Boolean(
+    character?.sheets
+      .find((sheet) => sheet.id === character.activeSheetId)
+      ?.widgets.some((widget) => widget.type === 'GRID_MAP'),
+  );
 
   const [query, setQuery] = useState('');
   const [newSectionName, setNewSectionName] = useState('');
@@ -423,6 +709,10 @@ export default function CompendiumPanel() {
     const attributes = item.fields.filter((field) => (
       field.name.trim() && String(field.value) !== '' && field.value !== false && !(field.reserved === 'weight' && Number(field.value) === 0)
     ));
+    const hasTokenStyle = Boolean(item.token || section.defaultToken);
+    const effectiveToken = resolveCompendiumTokenConfig(item.token, section.defaultToken, '#dc2626', item.image);
+    const entryImage = item.image && item.image.startsWith('data:image/') ? item.image : undefined;
+    const isPlacingThis = pendingTokenPlacement?.kind === 'compendium' && pendingTokenPlacement.compendiumItem?.id === item.id;
     return (
       <li
         key={item.id}
@@ -433,15 +723,32 @@ export default function CompendiumPanel() {
         <button
           type="button"
           data-touch-camera-ignore="true"
-          onPointerDown={(event) => startDrag(section.id, item, event)}
+          onPointerDown={(event) => startDrag(section.id, item, event, section.defaultToken)}
           onKeyDown={(event) => handleEntryReorderKey(section, visibleItems, index, event)}
           onClick={(event) => event.stopPropagation()}
           aria-label={`Move ${item.name}`}
-          title="Drag to move or copy to a widget. Arrow keys reorder."
+          title="Drag onto a Grid Map, Codex, Inventory or Equipment widget. Arrow keys reorder."
           className="compendium-entry__drag-handle inventory-item__drag-handle flex h-5 w-5 shrink-0 touch-none select-none items-center justify-center rounded text-theme-muted transition-colors hover:text-theme-ink"
         >
           <GripVerticalIcon className="h-3.5 w-3.5" />
         </button>
+        {entryImage ? (
+          <img
+            src={entryImage}
+            alt=""
+            className="mt-0.5 h-8 w-8 shrink-0 rounded-button border border-theme-border object-cover"
+          />
+        ) : hasTokenStyle ? (
+          <span
+            className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/60 text-[10px] font-bold text-white"
+            style={{ backgroundColor: effectiveToken.color }}
+            aria-hidden="true"
+          >
+            {effectiveToken.image
+              ? <img src={effectiveToken.image} alt="" className="h-full w-full object-cover" />
+              : (item.name[0] || '?').toUpperCase()}
+          </span>
+        ) : null}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold font-body text-theme-ink">
             {item.name}
@@ -477,6 +784,34 @@ export default function CompendiumPanel() {
             </div>
           )}
         </div>
+        {hasActiveGridMap && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isPlacingThis) {
+                setPendingTokenPlacement(null);
+                return;
+              }
+              setPendingTokenPlacement({
+                kind: 'compendium',
+                compendiumItem: item,
+                compendiumSectionToken: section.defaultToken,
+                keepPlacing: true,
+                name: item.name,
+                color: effectiveToken.color,
+                size: effectiveToken.size,
+                ...(effectiveToken.image ? { portrait: effectiveToken.image } : {}),
+              });
+              if (isBottom) setOpen(false);
+            }}
+            aria-label={`Place ${item.name} on Grid Map`}
+            aria-pressed={isPlacingThis}
+            title={isPlacingThis ? `Cancel placing ${item.name}` : `Click cells on Grid Map to place ${item.name} (or drag directly onto the map)`}
+            className={`${iconButtonClass} ${isPlacingThis ? '!bg-theme-accent !text-theme-paper' : ''}`}
+          >
+            <MapPin className="h-3.5 w-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setDialog({ kind: 'item', sectionId: section.id, item })}
@@ -526,16 +861,34 @@ export default function CompendiumPanel() {
             </form>
           ) : (
             <>
-              <h3 className="min-w-0 flex-1 truncate font-heading text-sm font-bold text-theme-ink">
-                {section.name}
-                <span className="ml-1.5 text-xs font-normal text-theme-muted tabular-nums">{section.items.length}</span>
-              </h3>
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate font-heading text-sm font-bold text-theme-ink">
+                  {section.name}
+                  <span className="ml-1.5 text-xs font-normal text-theme-muted tabular-nums">{section.items.length}</span>
+                </h3>
+                {(section.defaultFields?.length || section.defaultToken) && (
+                  <p className="truncate text-[10px] font-body text-theme-muted">
+                    Template
+                    {section.defaultFields?.length ? ` · ${section.defaultFields.length} ${section.defaultFields.length === 1 ? 'field' : 'fields'}` : ''}
+                    {section.defaultToken ? ' · Map token' : ''}
+                  </p>
+                )}
+              </div>
               <button type="button" data-tutorial="compendium-add-entry" onClick={() => {
                 setDialog({ kind: 'item', sectionId: section.id });
                 const tutorial = useTutorialStore.getState();
                 if (isTutorialStep(tutorial.tutorialStep, 'compendium-add-entry')) tutorial.advanceTutorial();
               }} className={iconButtonClass} aria-label={`Add entry to ${section.name}`} title="Add entry">
                 <PlusIcon className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialog({ kind: 'template', sectionId: section.id })}
+                className={`${iconButtonClass} ${(section.defaultFields?.length || section.defaultToken) ? '!text-theme-accent' : ''}`}
+                aria-label={`Configure template for ${section.name}`}
+                title="Stat block & token template for this section"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
               </button>
               <button type="button" onClick={() => startRename(section)} className={iconButtonClass} aria-label={`Rename ${section.name}`} title="Rename section">
                 <PencilIcon className="h-3.5 w-3.5" />
@@ -581,7 +934,9 @@ export default function CompendiumPanel() {
     );
   };
 
-  const dialogSection = dialog?.kind === 'item' ? sections.find((section) => section.id === dialog.sectionId) : undefined;
+  const dialogSection = (dialog?.kind === 'item' || dialog?.kind === 'template')
+    ? sections.find((section) => section.id === dialog.sectionId)
+    : undefined;
 
   return (
     <aside
@@ -658,7 +1013,7 @@ export default function CompendiumPanel() {
 
       <div className={`flex-shrink-0 space-y-2 border-b border-theme-border px-4 ${isBottom ? 'pb-2' : 'pb-3'}`}>
         <p className="text-xs leading-relaxed text-theme-muted font-body">
-          Your reusable library of items, spells and anything else you want to define once. Drag entries to or from a Codex, Inventory or Equipment widget, or pick them from “Add item”.
+          Your reusable library of enemies, items, and spells. Configure a section template for stat blocks, then drag entries directly onto a Grid Map, Codex, Inventory, or Equipment widget.
         </p>
         <span className="relative block">
           <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-muted" aria-hidden="true" />
@@ -734,10 +1089,13 @@ export default function CompendiumPanel() {
           key={dialog.item?.id ?? `new-${dialog.sectionId}`}
           item={dialog.item}
           noun="entry"
-          defaultFields={NO_DEFAULT_FIELDS}
+          defaultFields={dialogSection.defaultFields ?? NO_DEFAULT_FIELDS}
           allowCompendium={false}
           allowQuantity={false}
           optionalWeight
+          allowImage
+          allowTokenSettings
+          sectionDefaultToken={dialogSection.defaultToken}
           onClose={closeItemDialog}
           onSave={(item) => {
             const saved = saveItem(dialogSection.id, item);
@@ -753,6 +1111,16 @@ export default function CompendiumPanel() {
             setToast({ message: `Deleted “${dialog.item!.name}”`, undoable: true });
           } : undefined}
           onClone={dialog.item ? (item) => saveItem(dialogSection.id, duplicateInventoryItem(item)) : undefined}
+        />
+      )}
+      {dialog?.kind === 'template' && dialogSection && (
+        <SectionTemplateDialog
+          section={dialogSection}
+          onSave={(template) => {
+            updateSectionTemplate(dialogSection.id, template);
+            setToast({ message: `Saved template for “${dialogSection.name}”`, undoable: true });
+          }}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'export' && <ExportDialog sections={sections} onClose={() => {

@@ -42,6 +42,7 @@ import {
   renameCompendiumSection,
   replaceCompendiumSections,
   saveCompendiumItem,
+  updateCompendiumSectionTemplate,
   type CompendiumImportMode,
   type CompendiumMergeResult,
 } from '../utils/compendium';
@@ -337,6 +338,13 @@ interface StoreState {
   addCompendiumSection: (name: string) => string | null;
   renameCompendiumSection: (id: string, name: string) => void;
   deleteCompendiumSection: (id: string) => void;
+  updateCompendiumSectionTemplate: (
+    id: string,
+    template: {
+      defaultFields?: import('../types').InventoryFieldTemplate[];
+      defaultToken?: import('../types').CompendiumTokenConfig;
+    },
+  ) => void;
   saveCompendiumItem: (sectionId: string, item: import('../types').InventoryItem, beforeItemId?: string | null) => InventoryItem | null;
   addItemToCompendium: (options: {
     sectionId: string;
@@ -3262,6 +3270,10 @@ export const useStore = create<StoreState>((rawSet, get) => {
 
     deleteCompendiumSection: (id) => {
       applyCharacterTransform('Delete compendium section', (character) => deleteCompendiumSection(character, id));
+    },
+
+    updateCompendiumSectionTemplate: (id, template) => {
+      applyCharacterTransform('Update compendium section template', (character) => updateCompendiumSectionTemplate(character, id, template));
     },
 
     saveCompendiumItem: (sectionId, item, beforeItemId) => {

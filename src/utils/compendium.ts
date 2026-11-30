@@ -2,6 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import type {
   Character,
   CompendiumSection,
+  CompendiumTokenConfig,
+  GridMapTokenSize,
   InventoryFieldTemplate,
   InventoryFieldType,
   InventoryItem,
@@ -25,6 +27,7 @@ import {
   toCodexItem,
 } from './inventory';
 import { getSlotItems, getSlotMaxItems } from './inventorySlots';
+import { stripCompendiumSectionImages } from './stripImages';
 
 type CompendiumSource = Pick<Character, 'compendium'>;
 
@@ -70,6 +73,45 @@ export function deleteCompendiumSection<T extends CompendiumSource>(character: T
   const sections = getCompendiumSections(character);
   if (!sections.some((section) => section.id === sectionId)) return character;
   return withSections(character, sections.filter((section) => section.id !== sectionId));
+}
+
+/** Updates a section's default stat-block attribute templates and/or default Grid Map token settings. */
+export function updateCompendiumSectionTemplate<T extends CompendiumSource>(
+  character: T,
+  sectionId: string,
+  template: {
+    defaultFields?: InventoryFieldTemplate[];
+    defaultToken?: CompendiumTokenConfig;
+  },
+): T {
+  const sections = getCompendiumSections(character);
+  if (!sections.some((section) => section.id === sectionId)) return character;
+  const cleanFields = template.defaultFields?.filter((field) => field.name.trim().length > 0);
+  const hasTokenConfig = Boolean(
+    template.defaultToken
+    && (
+      template.defaultToken.color
+      || template.defaultToken.size
+      || template.defaultToken.image
+      || template.defaultToken.hidden !== undefined
+      || template.defaultToken.visionRadius !== undefined
+      || template.defaultToken.hpGmOnly !== undefined
+    ),
+  );
+  return withSections(
+    character,
+    sections.map((section) => {
+      if (section.id !== sectionId) return section;
+      const next: CompendiumSection = {
+        id: section.id,
+        name: section.name,
+        items: section.items,
+      };
+      if (cleanFields && cleanFields.length > 0) next.defaultFields = cleanFields;
+      if (hasTokenConfig && template.defaultToken) next.defaultToken = { ...template.defaultToken };
+      return next;
+    }),
+  );
 }
 
 /** Adds an entry to a section (optionally before `beforeItemId`), or replaces the entry that has the same id. */
@@ -337,20 +379,56 @@ function sanitizeField(value: unknown): InventoryItemField | null {
   };
 }
 
+const TOKEN_SIZE_SET = new Set<GridMapTokenSize>(['tiny', 'medium', 'large', 'huge', 'gargantuan']);
+
+function sanitizeTokenConfig(value: unknown): CompendiumTokenConfig | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const config: CompendiumTokenConfig = {};
+  if (typeof raw.color === 'string' && raw.color.trim()) config.color = raw.color.trim();
+  if (typeof raw.size === 'string' && TOKEN_SIZE_SET.has(raw.size as GridMapTokenSize)) config.size = raw.size as GridMapTokenSize;
+  if (typeof raw.image === 'string' && raw.image.startsWith('data:image/')) config.image = raw.image;
+  if (typeof raw.hidden === 'boolean') config.hidden = raw.hidden;
+  if (typeof raw.visionRadius === 'number' && Number.isFinite(raw.visionRadius)) config.visionRadius = Math.max(0, Math.min(30, raw.visionRadius));
+  if (typeof raw.hpGmOnly === 'boolean') config.hpGmOnly = raw.hpGmOnly;
+  return Object.keys(config).length > 0 ? config : undefined;
+}
+
+function sanitizeTemplateField(value: unknown): InventoryFieldTemplate | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (!name) return null;
+  const type = FIELD_TYPES.includes(raw.type as InventoryFieldType) ? (raw.type as InventoryFieldType) : 'text';
+  const rawDefault = typeof raw.defaultValue === 'string' || typeof raw.defaultValue === 'number' || typeof raw.defaultValue === 'boolean'
+    ? coerceInventoryFieldValue(raw.defaultValue, type)
+    : coerceInventoryFieldValue('', type);
+  return {
+    id: uuidv4(),
+    name,
+    type,
+    defaultValue: rawDefault,
+  };
+}
+
 function sanitizeItem(value: unknown): InventoryItem | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name) return null;
   const quantity = normalizeInventoryQuantity(raw.quantity);
+  const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') ? raw.image : undefined;
+  const token = sanitizeTokenConfig(raw.token);
   return toCodexItem({
     id: uuidv4(),
     name,
     ...(quantity !== undefined ? { quantity } : {}),
+    ...(image ? { image } : {}),
     ...(typeof raw.description === 'string' && raw.description.trim() ? { description: raw.description } : {}),
     fields: (Array.isArray(raw.fields) ? raw.fields : []).flatMap((field) => sanitizeField(field) ?? []),
     ...(raw.effects !== undefined ? { effects: sanitizeEffects(raw.effects) } : {}),
-      });
+    ...(token ? { token } : {}),
+  });
 }
 
 function sanitizeSection(value: unknown): CompendiumSection | null {
@@ -358,19 +436,31 @@ function sanitizeSection(value: unknown): CompendiumSection | null {
   const raw = value as Record<string, unknown>;
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name) return null;
+  const defaultFields = Array.isArray(raw.defaultFields)
+    ? raw.defaultFields.flatMap((field) => sanitizeTemplateField(field) ?? [])
+    : [];
+  const defaultToken = sanitizeTokenConfig(raw.defaultToken);
   return {
     id: uuidv4(),
     name,
     items: (Array.isArray(raw.items) ? raw.items : []).flatMap((item) => sanitizeItem(item) ?? []),
+    ...(defaultFields.length > 0 ? { defaultFields } : {}),
+    ...(defaultToken ? { defaultToken } : {}),
   };
 }
 
-export function serializeCompendium(sections: CompendiumSection[]): string {
+export function serializeCompendium(
+  sections: CompendiumSection[],
+  options: { excludeImages?: boolean } = {},
+): string {
+  const source = options.excludeImages ? sections.map(stripCompendiumSectionImages) : sections;
   return JSON.stringify({
     kind: COMPENDIUM_EXPORT_KIND,
     version: COMPENDIUM_EXPORT_VERSION,
-    sections: sections.map((section) => ({
+    sections: source.map((section) => ({
       name: section.name,
+      ...(section.defaultFields && section.defaultFields.length > 0 ? { defaultFields: section.defaultFields } : {}),
+      ...(section.defaultToken ? { defaultToken: section.defaultToken } : {}),
       items: section.items.map(({ slotId: _slotId, active: _active, ...item }) => item),
     })),
   }, null, 2);
@@ -425,9 +515,18 @@ export function mergeCompendiumSections(existing: CompendiumSection[], imported:
   for (const incoming of imported) {
     let target = sections.find((section) => normalizeName(section.name) === normalizeName(incoming.name));
     if (!target) {
-      target = { id: uuidv4(), name: incoming.name, items: [] };
+      target = {
+        id: uuidv4(),
+        name: incoming.name,
+        items: [],
+        ...(incoming.defaultFields && incoming.defaultFields.length > 0 ? { defaultFields: incoming.defaultFields } : {}),
+        ...(incoming.defaultToken ? { defaultToken: incoming.defaultToken } : {}),
+      };
       sections.push(target);
       addedSections += 1;
+    } else {
+      if (!target.defaultFields?.length && incoming.defaultFields?.length) target.defaultFields = incoming.defaultFields;
+      if (!target.defaultToken && incoming.defaultToken) target.defaultToken = incoming.defaultToken;
     }
     for (const item of incoming.items) {
       if (target.items.some((entry) => normalizeName(entry.name) === normalizeName(item.name))) {
