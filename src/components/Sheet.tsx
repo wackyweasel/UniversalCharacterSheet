@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, use
 import { useStore } from '../store/useStore';
 import { useUndoStore } from '../store/useUndoStore';
 import { TEMPLATE_TUTORIAL_START_ID, THEME_TUTORIAL_START_ID, useTutorialStore, TUTORIAL_STEPS, getTutorialStepIndex } from '../store/useTutorialStore';
-import { applyTheme, applyCustomTheme, THEMES } from '../store/useThemeStore';
+import { applyCanvasInk, applyTheme, applyCustomTheme, THEMES } from '../store/useThemeStore';
 import { getCustomTheme } from '../store/useCustomThemeStore';
 import { usePrintStore, getEffectiveAspectRatio } from '../store/usePrintStore';
 import type { PaperFormat } from '../store/usePrintStore';
@@ -956,6 +956,7 @@ export default function Sheet() {
           root.style.setProperty('--color-shadow', classicTheme.colors.shadow);
           root.style.setProperty('--color-muted', classicTheme.colors.muted);
           root.style.setProperty('--color-glow', classicTheme.colors.glow);
+          applyCanvasInk();
         }
       }
       
@@ -1631,7 +1632,7 @@ export default function Sheet() {
   // Render list layout.
   if (mode === 'vertical') {
     return (
-      <div className="vertical-mode-container w-full h-screen overflow-hidden relative bg-theme-background flex flex-col">
+      <div className="vertical-mode-container theme-canvas w-full h-screen overflow-hidden relative bg-theme-background flex flex-col">
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -1920,7 +1921,7 @@ export default function Sheet() {
 
   // Render Grid Mode (Edit, Play, or Print)
   return (
-    <div ref={containerRef} className="canvas-workspace w-full overflow-hidden relative bg-theme-background">
+    <div ref={containerRef} className="canvas-workspace theme-canvas w-full overflow-hidden relative bg-theme-background">
       {mode !== 'print' && (
         <Sidebar 
           collapsed={sidebarCollapsed} 

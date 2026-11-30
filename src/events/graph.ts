@@ -214,17 +214,35 @@ export function parseRollBranch(condition: string | undefined, resultName: strin
   return needsParens(written) ? null : written;
 }
 
+/** Whether an effect is a Yes/No player question. */
+export const isYesNoQuestion = (effect: Pick<CharacterEventEffect, 'kind' | 'params'>): boolean => (
+  effect.kind === 'dialog.show' && effect.params?.type === 'yesno'
+);
+
+/** The condition a yes/no question's split stands for: the player picked the yes button. */
+export const yesNoBranchFormula = (resultName: string) => `@${resultLabel(resultName, 'value')} == 1`;
+
+/** Whether a condition only checks that the yes/no question named `resultName` was answered Yes. */
+export function isYesNoBranch(condition: string | undefined, resultName: string | undefined): boolean {
+  const name = resultName?.trim();
+  if (!name || condition === undefined) return false;
+  return new RegExp(`^\\s*@${escapeRegExp(resultLabel(name, 'value'))}(?:\\s*===?\\s*1)?\\s*$`).test(condition);
+}
+
 /**
- * The conditions that come right after a roll and only compare its total with a target number, by the id of that roll.
- * The graph draws the two as one node that leaves by two links, "reached" and "not reached".
+ * The conditions that come right after a roll or yes/no question and only split on its outcome, by the id of that effect.
+ * The graph draws the two as one node that leaves by two links.
  */
-export function getRollBranches(steps: CharacterEventStep[]): Map<string, CharacterEventStep> {
+export function getEffectBranches(steps: CharacterEventStep[]): Map<string, CharacterEventStep> {
   const found = new Map<string, CharacterEventStep>();
   const walk = (flow: CharacterEventStep[], lead: CharacterEventEffect | undefined) => {
     flow.forEach((step, index) => {
       const previous = flow[index - 1];
       const before = index === 0 ? lead : previous && !hasCondition(previous) ? previous.effects[previous.effects.length - 1] : undefined;
-      if (before && hasCondition(step) && parseRollBranch(step.condition, before.resultName) !== null) found.set(before.id, step);
+      if (before && hasCondition(step) && (
+        parseRollBranch(step.condition, before.resultName) !== null
+        || (isYesNoQuestion(before) && isYesNoBranch(step.condition, before.resultName))
+      )) found.set(before.id, step);
       for (const section of SECTIONS) {
         const list = getList(step, section);
         walk(getNested(step, section), list[list.length - 1]);
@@ -235,13 +253,34 @@ export function getRollBranches(steps: CharacterEventStep[]): Map<string, Charac
   return found;
 }
 
+/**
+ * The conditions that come right after a roll and only compare its total with a target number, by the id of that roll.
+ */
+export function getRollBranches(steps: CharacterEventStep[]): Map<string, CharacterEventStep> {
+  const found = new Map<string, CharacterEventStep>();
+  getEffectBranches(steps).forEach((branch, effectId) => {
+    const effect = findEffect(steps, effectId)?.effect;
+    if (effect && parseRollBranch(branch.condition, effect.resultName) !== null) found.set(effectId, branch);
+  });
+  return found;
+}
+
 /** Makes the roll split on a target number: what followed it in its list becomes what runs when the target is reached. */
 export function addRollBranch(steps: CharacterEventStep[], effectId: string, target: string): CharacterEventStep[] {
   const from = findEffect(steps, effectId);
   const name = from?.effect.resultName?.trim();
-  if (!from || !name || getRollBranches(steps).has(effectId)) return steps;
+  if (!from || !name || getEffectBranches(steps).has(effectId)) return steps;
   const added = insertCondition(steps, { kind: 'list', stepId: from.step.id, section: from.section, index: from.index + 1 });
   return added ? updateStep(added.steps, added.stepId, (step) => ({ ...step, condition: rollBranchFormula(name, target) })) : steps;
+}
+
+/** Splits a yes/no question into Yes and No paths: what followed it in its list becomes the Yes path. */
+export function addYesNoBranch(steps: CharacterEventStep[], effectId: string): CharacterEventStep[] {
+  const from = findEffect(steps, effectId);
+  const name = from?.effect.resultName?.trim();
+  if (!from || !name || !isYesNoQuestion(from.effect) || getEffectBranches(steps).has(effectId)) return steps;
+  const added = insertCondition(steps, { kind: 'list', stepId: from.step.id, section: from.section, index: from.index + 1 });
+  return added ? updateStep(added.steps, added.stepId, (step) => ({ ...step, condition: yesNoBranchFormula(name) })) : steps;
 }
 
 /** Changes the target number of a roll that splits on one. */
@@ -251,11 +290,22 @@ export function setRollTarget(steps: CharacterEventStep[], effectId: string, tar
   return branch && name ? updateStep(steps, branch.id, (step) => ({ ...step, condition: rollBranchFormula(name, target) })) : steps;
 }
 
+/** Keeps the branch condition of a roll or yes/no question in step when its result name changes. */
+export function renameEffectBranch(steps: CharacterEventStep[], effectId: string, resultName: string): CharacterEventStep[] {
+  const branch = getEffectBranches(steps).get(effectId);
+  const effect = findEffect(steps, effectId)?.effect;
+  if (!branch || !effect) return steps;
+  const target = parseRollBranch(branch.condition, effect.resultName);
+  if (target !== null) return updateStep(steps, branch.id, (step) => ({ ...step, condition: rollBranchFormula(resultName, target) }));
+  if (isYesNoQuestion(effect) && isYesNoBranch(branch.condition, effect.resultName)) {
+    return updateStep(steps, branch.id, (step) => ({ ...step, condition: yesNoBranchFormula(resultName) }));
+  }
+  return steps;
+}
+
 /** Keeps the target number of a roll that splits on one when its result name changes. */
 export function renameRollBranch(steps: CharacterEventStep[], effectId: string, resultName: string): CharacterEventStep[] {
-  const branch = getRollBranches(steps).get(effectId);
-  const target = branch && parseRollBranch(branch.condition, findEffect(steps, effectId)?.effect.resultName);
-  return branch && target !== null && target !== undefined ? updateStep(steps, branch.id, (step) => ({ ...step, condition: rollBranchFormula(resultName, target) })) : steps;
+  return renameEffectBranch(steps, effectId, resultName);
 }
 
 export function findStep(steps: CharacterEventStep[], stepId: string | undefined): CharacterEventStep | undefined {
@@ -546,7 +596,7 @@ export function layoutEventGraph(steps: CharacterEventStep[], direction: GraphDi
   const card: Size = { width: nodeWidth, height: nodeHeight };
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
-  const rollOf = new Map(Array.from(getRollBranches(steps), ([effectId, branch]) => [branch.id, effectId]));
+  const branchOf = new Map(Array.from(getEffectBranches(steps), ([effectId, branch]) => [branch.id, effectId]));
   /** The node each step starts with, which a jump to the step leads to. */
   const entry = new Map<string, string>();
   /** The node of each effect, which a jump to the effect leads to. */
@@ -655,19 +705,25 @@ export function layoutEventGraph(steps: CharacterEventStep[], direction: GraphDi
   };
 
   function drawCondition(line: Line, step: CharacterEventStep, slot: GraphSlot, follows: boolean) {
-    // A condition that only checks the target number of the roll right before it is drawn as that roll's node, which then has the two exits.
-    const rollId = rollOf.get(step.id);
-    const rollNodeId = rollId ? effectNodeId(rollId) : undefined;
-    const merged = !!rollNodeId && line.tail.id === rollNodeId;
-    const conditionId = merged ? rollNodeId : conditionNodeId(step.id);
+    // A condition that only splits on the roll or yes/no question right before it is drawn as that node, which then has the two exits.
+    const truncate = (text: string) => (text.length > 12 ? `${text.slice(0, 11)}…` : text);
+    const ownerId = branchOf.get(step.id);
+    const ownerNodeId = ownerId ? effectNodeId(ownerId) : undefined;
+    const merged = !!ownerNodeId && line.tail.id === ownerNodeId;
+    const conditionId = merged ? ownerNodeId : conditionNodeId(step.id);
     let yesLabel = 'Yes';
     let noLabel = 'No';
     if (merged) {
-      const name = findEffect(steps, rollId!)?.effect.resultName;
-      const target = parseRollBranch(step.condition, name)?.trim() ?? '';
-      const shown = target.length > 12 ? `${target.slice(0, 11)}…` : target;
-      yesLabel = `≥ ${shown || '?'}`;
-      noLabel = `< ${shown || '?'}`;
+      const owner = findEffect(steps, ownerId!)?.effect;
+      const target = parseRollBranch(step.condition, owner?.resultName);
+      if (target !== null) {
+        const shown = truncate(target.trim());
+        yesLabel = `≥ ${shown || '?'}`;
+        noLabel = `< ${shown || '?'}`;
+      } else if (owner && isYesNoQuestion(owner)) {
+        yesLabel = truncate(owner.params?.yes?.trim() || 'Yes');
+        noLabel = truncate(owner.params?.no?.trim() || 'No');
+      }
       const node = nodes.find((item) => item.id === conditionId);
       if (node) node.branchStepId = step.id;
     } else {

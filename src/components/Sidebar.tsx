@@ -140,8 +140,8 @@ export default function Sidebar({ collapsed, onToggle, viewport }: SidebarProps)
 
       <div 
         data-touch-camera-panel="true"
-        className={`fixed left-0 top-0 bottom-0 w-[88vw] max-w-[360px] bg-theme-paper border-r-[length:var(--border-width)] border-theme-border z-50 flex flex-col p-3 shadow-theme overflow-hidden transition-transform duration-300 ease-in-out safe-area-bottom touch-pan-y ${
-          collapsed ? '-translate-x-full' : 'translate-x-0'
+        className={`fixed left-0 top-0 bottom-0 w-[88vw] max-w-[360px] bg-theme-paper border-r-[length:var(--border-width)] border-theme-border z-50 flex flex-col p-3 overflow-hidden transition-transform duration-300 ease-in-out safe-area-bottom touch-pan-y ${
+          collapsed ? '-translate-x-full shadow-none pointer-events-none' : 'translate-x-0 shadow-theme'
         }`}
       >
         {/* Image texture overlay - grayscale texture tinted with card color */}

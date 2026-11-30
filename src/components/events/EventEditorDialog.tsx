@@ -11,7 +11,7 @@ import {
   conditionNodeId,
   cutAfterEnd,
   effectNodeId,
-  getRollBranches,
+  getEffectBranches,
   hasCondition,
   insertCondition,
   insertEffect,
@@ -255,7 +255,7 @@ function EventEditorDialog({ character, request }: EventEditorDialogProps) {
     if (showProblems) return all;
     // Before a first try at saving, only a condition that was written and doesn't work is pointed out.
     const written = new Set(getAllSteps(draft.steps).filter((step) => step.condition?.trim()).map((step) => conditionNodeId(step.id)));
-    getRollBranches(draft.steps).forEach((_, effectId) => written.add(effectNodeId(effectId)));
+    getEffectBranches(draft.steps).forEach((_, effectId) => written.add(effectNodeId(effectId)));
     return new Map([...all].filter(([nodeId]) => written.has(nodeId)));
   }, [draft, problems, showProblems]);
 

@@ -37,6 +37,15 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.19.1',
+    changes: [
+      'Compendium: weight is now optional. Tick "Include weight" on an entry to give it the standard weight attribute, which Inventory and Equipment widgets use for encumbrance when you copy the entry.',
+      'Equipment: the item dialog now has a "Clone item" button, like Inventory. The clone goes in the same slot if it has room, otherwise in the first free slot.',
+      'Events: Yes or no question nodes in the event graph now have two output paths, one for each answer, labeled with the Yes and No button text.',
+      'Themes: added Dark Medieval and Holy Light (plus Empyrean in Community Themes), and refreshed Medieval, Pen & Paper, Classic Dark, and Nature.',
+    ],
+  },
+  {
     version: '1.19.0',
     changes: [
       'New: Live sessions. Open the menu and choose "Live Session" to share a link to your current character. Anyone with the link can edit the sheet with you in real time, with no account or setup. Guests work on a temporary copy and can save it to their own workspace. Only the host\'s workspace is saved, and the session ends when the host closes the tab. You can see everyone\'s pointer on the sheet, and a box in the bottom left lists who is connected. The timeline is shared during a session and shows who did what.',
