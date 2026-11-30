@@ -176,14 +176,14 @@ export function layoutTokenCaption(context: CanvasRenderingContext2D, { token, s
     .filter((chip) => chip.text !== '');
   if (!showName && chipSources.length === 0) return null;
 
-  const maxWidth = Math.max(gridSize * 2.75, radius * 2.4);
+  const maxWidth = Math.max(gridSize * 3.8, radius * 3.2);
   let name: CaptionLayout['name'] = null;
   if (showName) {
     const lineHeight = nameFontSize * 1.18;
     const horizontalPadding = Math.max(5, nameFontSize * 0.55);
     const verticalPadding = Math.max(3.5, nameFontSize * 0.38);
     context.font = `700 ${nameFontSize}px ${FONT_FAMILY}`;
-    const lines = wrapTokenName(context, token.name, maxWidth - horizontalPadding * 2);
+    const lines = wrapTokenName(context, token.name, Math.max(gridSize * 2.75, radius * 2.4) - horizontalPadding * 2);
     name = {
       lines,
       width: Math.max(...lines.map((line) => context.measureText(line).width)) + horizontalPadding * 2,
@@ -193,12 +193,12 @@ export function layoutTokenCaption(context: CanvasRenderingContext2D, { token, s
     };
   }
 
-  const chipFontSize = Math.max(7.5, Math.min(11, nameFontSize * 0.9));
-  const chipHeight = chipFontSize * 1.55;
-  const chipPadding = chipFontSize * 0.65;
-  const dotRadius = chipFontSize * 0.28;
-  const dotSpace = dotRadius * 2 + chipFontSize * 0.3;
-  const chipGap = 3;
+  const chipFontSize = Math.max(7.5, Math.min(10.5, nameFontSize * 0.86));
+  const chipHeight = chipFontSize * 1.42;
+  const chipPadding = chipFontSize * 0.48;
+  const dotRadius = chipFontSize * 0.26;
+  const dotSpace = dotRadius * 2 + chipFontSize * 0.25;
+  const chipGap = 2.5;
   context.font = `600 ${chipFontSize}px ${FONT_FAMILY}`;
 
   const rows: Array<Array<{ text: string; color: string; filled: boolean; width: number }>> = [];

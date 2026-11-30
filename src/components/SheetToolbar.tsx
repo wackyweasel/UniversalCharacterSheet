@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Character } from '../types';
+import { useSessionStore } from '../store/useSessionStore';
 import type { PlayLayout, SheetWorkspace } from '../hooks/useWorkspaceNavigation';
 import { useToolbarOverflow, type ToolbarActionCapacity } from '../hooks/useToolbarOverflow';
 import ShareExportMenu from './ShareExportMenu';
@@ -393,6 +394,10 @@ export default function SheetToolbar({
   overlay = false,
 }: SheetToolbarProps) {
   const [characterSwitcherOpen, setCharacterSwitcherOpen] = useState(false);
+  const sessionRole = useSessionStore((state) => state.role);
+  const sessionMode = useSessionStore((state) => state.sessionMode);
+  const sessionCharacterId = useSessionStore((state) => state.characterId);
+  const isGuestOnTableBoard = sessionRole === 'guest' && sessionMode === 'table' && sessionCharacterId === character.id;
 
   useEffect(() => {
     if (workspace !== 'play' || menuOpen || sheetSwitcherOpen || switchableCharacters.length === 0) {
@@ -409,6 +414,12 @@ export default function SheetToolbar({
   };
 
   const actions = useMemo(() => {
+    if (isGuestOnTableBoard) {
+      const guestCandidates: ToolbarActionCapacity[] = [];
+      if (workspace === 'play') guestCandidates.push({ id: 'timeline', labeledWidth: 116, iconWidth: 42, pinned: true });
+      guestCandidates.push({ id: 'layout', labeledWidth: 176, iconWidth: 80 });
+      return guestCandidates;
+    }
     const candidates: ToolbarActionCapacity[] = [
       ...(playLayout === 'list' ? [{ id: 'collapse-expand', labeledWidth: 188, iconWidth: 80 }] : []),
       { id: 'add-widget', labeledWidth: 116, iconWidth: 42 },
@@ -421,7 +432,7 @@ export default function SheetToolbar({
     if (onToggleCompendium) candidates.push({ id: 'compendium', labeledWidth: 140, iconWidth: 42, pinned: true });
     candidates.push({ id: 'layout', labeledWidth: 176, iconWidth: 80 });
     return candidates;
-  }, [onAutoStack, onToggleCompendium, onToggleAutomations, playLayout, workspace]);
+  }, [isGuestOnTableBoard, onAutoStack, onToggleCompendium, onToggleAutomations, playLayout, workspace]);
   const { containerRef, containerWidth, inlineActionIds: overflowInlineIds, labeledActionIds } = useToolbarOverflow({
     actions,
     coreWidth: 464,
@@ -432,11 +443,15 @@ export default function SheetToolbar({
   const inlineActionIds = useMemo<ReadonlySet<string>>(
     () => {
       if (!compact) return overflowInlineIds;
+      if (isGuestOnTableBoard) {
+        const guestIds = workspace === 'play' ? ['timeline'] : [];
+        return new Set(layoutFitsInline ? ['layout', ...guestIds] : guestIds);
+      }
       const compactIds = workspace === 'play' ? ['undo-redo', 'timeline'] : ['undo-redo'];
       if (onToggleAutomations) compactIds.push('automations');
       return new Set(layoutFitsInline ? ['layout', ...compactIds] : compactIds);
     },
-    [compact, layoutFitsInline, onToggleAutomations, overflowInlineIds, workspace],
+    [compact, isGuestOnTableBoard, layoutFitsInline, onToggleAutomations, overflowInlineIds, workspace],
   );
   const compactUtilityClass = compact ? `${utilityButtonClass} !px-1.5` : utilityButtonClass;
   const showLabel = (id: string) => labeledActionIds.has(id);
@@ -466,18 +481,18 @@ export default function SheetToolbar({
           canRedo={canRedo}
           onUndo={onUndo}
           onRedo={onRedo}
-          onAddWidget={onAddWidget}
-          onChangeTheme={onChangeTheme}
+          onAddWidget={isGuestOnTableBoard ? undefined : onAddWidget}
+          onChangeTheme={isGuestOnTableBoard ? undefined : onChangeTheme}
           changeThemeLabel={changeThemeLabel}
-          onAutoStack={onAutoStack}
+          onAutoStack={isGuestOnTableBoard ? undefined : onAutoStack}
           onExpandAll={onExpandAll}
           onCollapseAll={onCollapseAll}
           attachmentControlsVisible={attachmentControlsVisible}
           onToggleAttachmentControls={onToggleAttachmentControls}
           automationsOpen={automationsOpen}
-          onToggleAutomations={onToggleAutomations}
+          onToggleAutomations={isGuestOnTableBoard ? undefined : onToggleAutomations}
           compendiumOpen={compendiumOpen}
-          onToggleCompendium={onToggleCompendium}
+          onToggleCompendium={isGuestOnTableBoard ? undefined : onToggleCompendium}
           inlineActionIds={inlineActionIds}
           topSection={compact ? (
             <MenuCharacterSection
@@ -492,15 +507,24 @@ export default function SheetToolbar({
         />
         <WorkspaceStatusDot />
         {!compact && <div className="shrink-0">
-          <ToolbarCharacterName
-            name={character.name}
-            currentCharacterId={character.id}
-            switchableCharacters={switchableCharacters}
-            open={characterSwitcherOpen}
-            onOpenChange={handleCharacterSwitcherOpenChange}
-            onSelectCharacter={onSelectCharacter}
-            onSave={onRenameCharacter}
-          />
+          {isGuestOnTableBoard ? (
+            <div className="flex h-8 max-w-[220px] items-center gap-1.5 px-2 font-heading text-sm font-bold text-theme-ink">
+              <span className="min-w-0 truncate">{character.name}</span>
+              <span className="shrink-0 rounded bg-theme-accent/20 px-1.5 py-0.5 font-body text-[10px] font-bold uppercase tracking-wide text-theme-accent">
+                Table
+              </span>
+            </div>
+          ) : (
+            <ToolbarCharacterName
+              name={character.name}
+              currentCharacterId={character.id}
+              switchableCharacters={switchableCharacters}
+              open={characterSwitcherOpen}
+              onOpenChange={handleCharacterSwitcherOpenChange}
+              onSelectCharacter={onSelectCharacter}
+              onSave={onRenameCharacter}
+            />
+          )}
         </div>}
       </div>
       <div className={`flex min-w-0 items-center justify-self-center ${compact ? 'gap-1' : 'gap-2'}`}>

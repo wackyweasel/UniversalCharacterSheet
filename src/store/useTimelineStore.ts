@@ -3,6 +3,8 @@ import { useStore } from './useStore';
 import { useTelemetryStore } from './useTelemetryStore';
 import { getCoveringSnapshotId } from './useUndoStore';
 
+export type TimelineVisibility = 'public' | 'whisper' | 'secret';
+
 export interface TimelineEvent {
   id: string;
   timestamp: number;
@@ -17,12 +19,14 @@ export interface TimelineEvent {
   /** Who made the change, for entries logged during a live session. */
   author?: string;
   authorColor?: string;
+  /** Visibility in live sessions: public (default), whisper (player -> GM only), or secret (GM local only). */
+  visibility?: TimelineVisibility;
 }
 
 /** Lets a live session name the author of local entries and share them with the others. */
 export interface LiveTimelineBridge {
-  authorFor(characterId: string): { author: string; authorColor: string } | null;
-  publish(characterId: string, entry: Pick<TimelineEvent, 'widgetLabel' | 'widgetType' | 'description' | 'icon'>): void;
+  authorFor(characterId: string): { author: string; authorColor: string; visibility?: TimelineVisibility } | null;
+  publish(characterId: string, entry: Pick<TimelineEvent, 'widgetLabel' | 'widgetType' | 'description' | 'icon'>, visibility?: TimelineVisibility): void;
 }
 
 let liveTimelineBridge: LiveTimelineBridge | null = null;
@@ -150,7 +154,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         widgetType: event.widgetType,
         description: event.description,
         icon: event.icon,
-      });
+      }, live.visibility);
     }
   },
 

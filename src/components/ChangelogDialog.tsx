@@ -37,6 +37,15 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.20.0',
+    changes: [
+      'New: Table / VTT Mode for Live Sessions. A GM can host their board (maps, initiative, handouts, calendar) while players join with their own saved characters from their workspace — no matter how different each character sheet is.',
+      'System-agnostic Party Bar & Stat Mapping: the GM chooses which party stats to track (such as HP, AC, Stress, or Sanity) and players automatically match them from any Health Bar, Resource Pool, Threshold Track, stat field, or @label, with quick dropdown overrides. Switch between your character and the shared Table Board in one click, and see live rolls across the table.',
+      'GM Tools & Live Session Roles: share separate Player/Editor and Read-Only Spectator invite links, change guest roles live, lock the session, or remove participants. Mark individual sheets as GM-only (hidden from guests over the wire), toggle Whisper to GM / GM Secret rolls in the timeline, inspect a player\'s sheet read-only, and drop live-linked player tokens onto the Grid Map or Initiative Tracker in one click.',
+      'Grid Map Tactical VTT Essentials: added per-player Dynamic Fog of War with wall-aware line of sight, explored-area dim memory, token vision ranges, a GM "View as Player/Token" perspective inspector, and manual box/brush reveal & hide; AoE Measurement Templates (Circle, Cone, Line, and Cube with affected cell counts and Pin-to-Map); a Background Grid Calibration wizard; a Lock Map View toggle; hidden GM-only ambush tokens; and live token linking to connected players, Health Bars, and Initiative Tracker active-turn halos.',
+    ],
+  },
+  {
     version: '1.19.1',
     changes: [
       'Compendium: weight is now optional. Tick "Include weight" on an entry to give it the standard weight attribute, which Inventory and Equipment widgets use for encumbrance when you copy the entry.',

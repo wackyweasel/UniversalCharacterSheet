@@ -1,5 +1,6 @@
 import type { DiceStep } from './utils/diceExpression';
 import type { CustomTheme } from './store/useCustomThemeStore';
+import type { PartyStatSlot } from './collab/partyStats';
 
 export type WidgetType = 
   | 'NUMBER' 
@@ -61,6 +62,8 @@ export interface GridMapTokenAttribute {
   max?: number;
   color?: string;
   showOnToken: boolean;
+  /** When false, visible to GM only and stripped from players in live sessions. Defaults to true. */
+  visibleToPlayers?: boolean;
 }
 
 export interface GridMapToken extends GridMapPoint {
@@ -72,6 +75,16 @@ export interface GridMapToken extends GridMapPoint {
   image?: string;
   /** Defaults to true. */
   showName?: boolean;
+  /** GM-only token: translucent for the host/solo user, hidden from guests in live sessions. */
+  hidden?: boolean;
+  /** Connected participant id in Table Mode; syncs live HP bars, portrait, and conditions. */
+  linkedParticipantId?: string;
+  /** Matches an Initiative Tracker entry name or id to highlight the active turn. */
+  linkedInitiativeName?: string;
+  /** Health Bar widget id on the same character to mirror onto this token's primary bar. */
+  linkedHealthWidgetId?: string;
+  /** Vision range in grid cells for dynamic Fog of War. Undefined uses the map default; 0 disables vision. */
+  visionRadius?: number;
   attributes?: GridMapTokenAttribute[];
 }
 
@@ -79,6 +92,24 @@ export interface GridMapWall {
   id: string;
   start: GridMapPoint;
   end: GridMapPoint;
+  /** 'wall' (default) or 'door' (can be opened and closed). */
+  kind?: 'wall' | 'door';
+  /** Doors only: open doors do not block line of sight / Fog of War. */
+  isOpen?: boolean;
+}
+
+export type GridMapTemplateShape = 'circle' | 'cone' | 'line' | 'cube';
+
+export interface GridMapTemplate {
+  id: string;
+  shape: GridMapTemplateShape;
+  origin: GridMapPoint;
+  target: GridMapPoint;
+  color: string;
+  opacity?: number;
+  label?: string;
+  /** Width in grid cells for line templates (defaults to 1). */
+  lineWidthCells?: number;
 }
 
 export interface ToggleItem {
@@ -722,6 +753,22 @@ export interface WidgetData {
   gridMapBackgroundOffsetX?: number;
   gridMapBackgroundOffsetY?: number;
   gridMapBackgroundOpacity?: number;
+  /** Fog of War: when enabled, cells default to hidden (or revealed when gridMapFogDefaultHidden is false) and gridMapFogCells lists the toggled cells ("col,row"). */
+  gridMapFogEnabled?: boolean;
+  gridMapFogDefaultHidden?: boolean;
+  gridMapFogCells?: string[];
+  /** Dynamic Fog of War: tokens automatically reveal cells within line of sight blocked by walls (defaults to true when fog is enabled). */
+  gridMapDynamicVision?: boolean;
+  /** Keep previously seen cells dimly visible as explored memory (defaults to true). */
+  gridMapFogExploration?: boolean;
+  /** Default vision range in grid cells for tokens without a custom visionRadius (defaults to 6). */
+  gridMapDefaultVisionRadius?: number;
+  /** Per-player (keyed by participantId, or "token:<id>" in solo) explored cell keys ("col,row"). */
+  gridMapPlayerExplored?: Record<string, string[]>;
+  /** Pinned AoE measurement templates (circle, cone, line, cube). */
+  gridMapTemplates?: GridMapTemplate[];
+  /** When true during a live session, only the host/GM can edit Fog, Walls, Templates, Calibration, and Hidden tokens. */
+  gridMapLockedForPlayers?: boolean;
   // Roll Table
   rollTableItems?: RollTableItem[];
   showRollTableItems?: boolean;
@@ -898,6 +945,8 @@ export interface Sheet {
   name: string;
   widgets: Widget[];
   cardTableUnhostedCards?: CardTableCard[];
+  /** Hidden from guests during live sessions (never transmitted over the wire). */
+  gmOnly?: boolean;
 }
 
 export type ThemeId = 
@@ -1004,6 +1053,8 @@ export interface Character {
   itemEffectValues?: Record<string, ItemEffectValueState>;
   /** Reusable entries managed in the Compendium panel; absent until the character edits them, which shows the default sections. */
   compendium?: CompendiumSection[];
+  /** Saved GM Tracked Party Stats for Table / VTT sessions hosted from this character. */
+  tableStatSlots?: PartyStatSlot[];
   // Legacy: widgets array for migration (will be moved to sheets)
   widgets?: Widget[];
 }

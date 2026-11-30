@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Character } from '../types';
-import { GuestSession, HostSession, type SessionStatus } from './session';
-import type { Connection, CursorUpdate, HostEndpoint, Participant, SharedTimelineEntry, Transport } from './protocol';
+import { GuestSession, HostSession, filterVisibleCharacter, type SessionStatus } from './session';
+import type { Connection, CursorUpdate, HostEndpoint, Participant, ParticipantRole, SessionMode, SharedTimelineEntry, Transport } from './protocol';
+import type { PartyMemberSnapshot, PartyStatSlot } from './partyStats';
 import type { CharacterPort } from './sync';
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -319,5 +320,492 @@ describe('live sessions', () => {
     const session = new GuestSession(transport, new MemoryPort(), 'Guest', callbacks().handlers);
 
     await expect(session.join('ucs-missing')).rejects.toThrow('No session');
+  });
+
+  it('prevents spectator guests from modifying the host character and supports live role changes', async () => {
+    const transport = memoryNetwork();
+    const hostPort = new MemoryPort(sheetCharacter(), 'host-char');
+    const hostCallbacks = callbacks();
+    const host = new HostSession(transport, hostPort, 'GM', hostCallbacks.handlers);
+    const hostId = await host.start();
+
+    const guestPort = new MemoryPort(undefined, 'spectator-copy');
+    const roles: ParticipantRole[] = [];
+    const guest = new GuestSession(transport, guestPort, 'Viewer', {
+      ...callbacks().handlers,
+      onRoleChanged: (role) => roles.push(role),
+    }, { requestedRole: 'spectator' });
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    guestPort.edit(setValue('hp', 99));
+    await settle();
+    expect(valueOf(hostPort, 'hp')).toBe(0);
+
+    // Promote spectator to editor live.
+    const guestId = hostCallbacks.log.participants[1].id;
+    host.setGuestRole(guestId, 'editor');
+    await settle();
+    expect(roles).toEqual(['editor']);
+
+    guestPort.edit(setValue('hp', 42));
+    await settle();
+    expect(valueOf(hostPort, 'hp')).toBe(42);
+  });
+
+  it('supports locking the session and kicking connected guests', async () => {
+    const transport = memoryNetwork();
+    const hostPort = new MemoryPort(sheetCharacter(), 'host-char');
+    const hostCallbacks = callbacks();
+    const host = new HostSession(transport, hostPort, 'GM', hostCallbacks.handlers);
+    const hostId = await host.start();
+
+    const guest1Port = new MemoryPort(undefined, 'g1');
+    const guest1Cb = callbacks();
+    const guest1 = new GuestSession(transport, guest1Port, 'Player 1', guest1Cb.handlers);
+    const joined1 = guest1.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined1;
+
+    host.setLocked(true);
+    const guest2 = new GuestSession(transport, new MemoryPort(), 'Intruder', callbacks().handlers);
+    const join2Promise = guest2.join(hostId);
+    const rejection = expect(join2Promise).rejects.toThrow('locked');
+    await vi.advanceTimersByTimeAsync(10);
+    await rejection;
+
+    const guest1Id = hostCallbacks.log.participants[1].id;
+    host.kickGuest(guest1Id);
+    await settle();
+    expect(hostCallbacks.log.participants.map((p) => p.name)).toEqual(['GM']);
+    expect(guest1Cb.log.statuses).toContain('ended');
+  });
+
+  it('hides gmOnly sheets and hidden Grid Map tokens from guests and preserves them on guest edits', async () => {
+    const transport = memoryNetwork();
+    const hostChar: Character = {
+      id: 'host-table',
+      name: 'Campaign Table',
+      activeSheetId: 'public-sheet',
+      sheets: [
+        {
+          id: 'public-sheet',
+          name: 'Battle Map',
+          widgets: [
+            { id: 'hp', type: 'NUMBER', x: 0, y: 0, data: { value: 10 } },
+            {
+              id: 'map-1',
+              type: 'GRID_MAP',
+              x: 0,
+              y: 0,
+              data: {
+                gridMapTokens: [
+                  { id: 'tok-hero', name: 'Hero', color: '#2563eb', column: 1, row: 1 },
+                  { id: 'tok-ambush', name: 'Assassin', color: '#dc2626', column: 5, row: 5, hidden: true },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          id: 'secret-sheet',
+          name: 'GM Notes',
+          gmOnly: true,
+          widgets: [{ id: 'secret-note', type: 'TEXT', x: 0, y: 0, data: { text: 'The butler did it' } }],
+        },
+      ],
+    };
+
+    expect(filterVisibleCharacter(hostChar).sheets.map((s) => s.id)).toEqual(['public-sheet']);
+
+    const hostPort = new MemoryPort(hostChar, 'host-table');
+    const host = new HostSession(transport, hostPort, 'GM', callbacks().handlers);
+    const hostId = await host.start();
+
+    const guestPort = new MemoryPort(undefined, 'guest-table');
+    const guest = new GuestSession(transport, guestPort, 'Player', callbacks().handlers);
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    // Guest never receives the GM-only sheet or the hidden ambush token.
+    expect(guestPort.character!.sheets.map((s) => s.id)).toEqual(['public-sheet']);
+    const guestMapTokens = guestPort.character!.sheets[0].widgets[1].data.gridMapTokens!;
+    expect(guestMapTokens.map((t) => t.id)).toEqual(['tok-hero']);
+
+    // Guest edits public sheet; GM-only sheet and hidden token stay intact on host.
+    guestPort.edit(setValue('hp', 25));
+    await settle();
+    expect(valueOf(hostPort, 'hp')).toBe(25);
+    expect(hostPort.character!.sheets.map((s) => s.id)).toEqual(['public-sheet', 'secret-sheet']);
+    expect(hostPort.character!.sheets[0].widgets[1].data.gridMapTokens!.map((t) => t.id)).toEqual(['tok-hero', 'tok-ambush']);
+
+    // Host reveals the GM-only sheet mid-session; guest immediately receives it.
+    hostPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => sheet.id === 'secret-sheet' ? { ...sheet, gmOnly: false } : sheet),
+    }));
+    await settle();
+    expect(guestPort.character!.sheets.map((s) => s.id)).toEqual(['public-sheet', 'secret-sheet']);
+  });
+
+  it('routes whispered timeline entries only to the host and keeps host secret entries local', async () => {
+    const { host, hostCallbacks, guests } = await startSession(2);
+    const whisper = { widgetLabel: 'Stealth', widgetType: 'DICE_ROLLER', description: 'Rolled 19', icon: '🎲' };
+    const secret = { widgetLabel: 'Trap', widgetType: 'DICE_ROLLER', description: 'GM rolled 14', icon: '🎲' };
+
+    guests[0].session.sendTimeline(whisper, 'whisper');
+    host.sendTimeline(secret, 'secret');
+    await settle();
+
+    expect(hostCallbacks.log.timeline).toHaveLength(1);
+    expect(hostCallbacks.log.timeline[0]).toMatchObject({ description: 'Rolled 19', author: 'Guest 1', visibility: 'whisper' });
+    expect(guests[1].callbacks.log.timeline).toHaveLength(0);
+    expect(guests[0].callbacks.log.timeline).toHaveLength(0);
+  });
+
+  it('syncs Table Mode party snapshots, stat slots, and GM read-only sheet inspection', async () => {
+    const transport = memoryNetwork();
+    const hostPort = new MemoryPort(sheetCharacter(), 'gm-table');
+    const slots: PartyStatSlot[] = [{ id: 'hp', name: 'HP', kind: 'bar', hint: 'hp' }];
+    let hostParty: PartyMemberSnapshot[] = [];
+    const inspected: Array<{ id: string; char: Character }> = [];
+    const host = new HostSession(
+      transport,
+      hostPort,
+      'GM',
+      {
+        ...callbacks().handlers,
+        onParty: (members) => { hostParty = members; },
+        onGuestSheetSnapshot: (id, char) => { inspected.push({ id, char }); },
+      },
+      { mode: 'table', statSlots: slots },
+    );
+    const hostId = await host.start();
+
+    let guestMode: SessionMode | null = null;
+    let guestSlots: PartyStatSlot[] = [];
+    let inspectRequested = false;
+    let guestParty: PartyMemberSnapshot[] = [];
+    const guest = new GuestSession(transport, new MemoryPort(undefined, 'table-view'), 'Alice', {
+      ...callbacks().handlers,
+      onSessionConfig: (config) => {
+        guestMode = config.mode;
+        guestSlots = config.statSlots;
+      },
+      onParty: (members) => { guestParty = members; },
+      onSheetInspectRequested: (active) => { inspectRequested = active; },
+    });
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    expect(guestMode).toBe('table');
+    expect(guestSlots).toEqual(slots);
+
+    guest.sendPartyState({
+      participantId: 'self',
+      characterName: 'Aria',
+      stats: [{ slotId: 'hp', name: 'HP', kind: 'bar', value: 18, max: 24 }],
+      conditions: [{ name: 'Blessed', color: '#0ea5e9' }],
+      shareSheetWithGm: true,
+      updatedAt: 1000,
+    });
+    await settle();
+
+    expect(hostParty).toHaveLength(1);
+    expect(hostParty[0].characterName).toBe('Aria');
+    expect(guestParty).toHaveLength(1);
+
+    const guestId = hostParty[0].participantId;
+    host.inspectGuest(guestId);
+    await settle();
+    expect(inspectRequested).toBe(true);
+
+    const playerSheet = sheetCharacter();
+    guest.sendSheetSnapshot({ ...playerSheet, name: 'Aria Full Sheet' });
+    await settle();
+    expect(inspected[0]?.id).toBe(guestId);
+    expect(inspected[0]?.char.name).toBe('Aria Full Sheet');
+  });
+
+  it('authoritatively updates per-player explored fog cells on the host when a guest moves their linked token', async () => {
+    const transport = memoryNetwork();
+    const hostChar: Character = {
+      id: 'host-fog',
+      name: 'Dungeon',
+      activeSheetId: 's1',
+      sheets: [{
+        id: 's1',
+        name: 'Map',
+        widgets: [{
+          id: 'map-1',
+          type: 'GRID_MAP',
+          x: 0,
+          y: 0,
+          data: {
+            gridMapFogEnabled: true,
+            gridMapFogDefaultHidden: true,
+            gridMapDynamicVision: true,
+            gridMapFogExploration: true,
+            gridMapDefaultVisionRadius: 4,
+            gridMapLockedForPlayers: true,
+            gridMapWalls: [{ id: 'w1', start: { column: 4, row: 0 }, end: { column: 4, row: 8 } }],
+            gridMapTokens: [],
+          },
+        }],
+      }],
+    };
+    const hostPort = new MemoryPort(hostChar, 'host-fog');
+    const hostCb = callbacks();
+    const host = new HostSession(transport, hostPort, 'GM', hostCb.handlers, { mode: 'table' });
+    const hostId = await host.start();
+
+    const guestPort = new MemoryPort(undefined, 'guest-fog');
+    const guestCb = callbacks();
+    const guest = new GuestSession(transport, guestPort, 'Alice', guestCb.handlers);
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    const guestId = guestCb.log.selfId!;
+    // Host places Alice's linked token at (1, 1).
+    hostPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => ({
+        ...sheet,
+        widgets: sheet.widgets.map((w) => ({
+          ...w,
+          data: {
+            ...w.data,
+            gridMapTokens: [{ id: 't-alice', name: 'Aria', color: '#1c7ed6', column: 1, row: 1, linkedParticipantId: guestId }],
+          },
+        })),
+      })),
+    }));
+    await settle();
+
+    // Alice moves her token to (2, 2); host computes her wall-blocked explored cells and syncs them back.
+    guestPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => ({
+        ...sheet,
+        widgets: sheet.widgets.map((w) => ({
+          ...w,
+          data: {
+            ...w.data,
+            gridMapTokens: (w.data.gridMapTokens ?? []).map((t) => t.id === 't-alice' ? { ...t, column: 2, row: 2 } : t),
+          },
+        })),
+      })),
+    }));
+    await settle();
+
+    const hostExplored = hostPort.character!.sheets[0].widgets[0].data.gridMapPlayerExplored?.[guestId] ?? [];
+    const guestExplored = guestPort.character!.sheets[0].widgets[0].data.gridMapPlayerExplored?.[guestId] ?? [];
+    expect(hostExplored).toContain('2,2');
+    expect(hostExplored).not.toContain('5,2'); // Blocked by wall at column 4!
+    expect(guestExplored).toContain('2,2');
+    expect(guestExplored).not.toContain('5,2');
+  });
+
+  it('strips GM-only token attributes from guests and preserves them when guests edit the map', async () => {
+    const transport = memoryNetwork();
+    const hostChar: Character = {
+      id: 'host-attrs',
+      name: 'Table',
+      activeSheetId: 's1',
+      sheets: [{
+        id: 's1',
+        name: 'Map',
+        widgets: [{
+          id: 'map-1',
+          type: 'GRID_MAP',
+          x: 0,
+          y: 0,
+          data: {
+            gridMapTokens: [{
+              id: 'tok-goblin',
+              name: 'Goblin',
+              color: '#dc2626',
+              column: 2,
+              row: 2,
+              attributes: [
+                { id: 'a-hp', kind: 'bar', name: 'HP', value: 7, max: 7, color: '#ef4444', showOnToken: true, visibleToPlayers: false },
+                { id: 'a-cond', kind: 'condition', name: 'Poisoned', color: '#16a34a', showOnToken: true, visibleToPlayers: true },
+              ],
+            }],
+          },
+        }],
+      }],
+    };
+    const hostPort = new MemoryPort(hostChar, 'host-attrs');
+    const host = new HostSession(transport, hostPort, 'GM', callbacks().handlers, { mode: 'table' });
+    const hostId = await host.start();
+
+    const guestPort = new MemoryPort(undefined, 'guest-attrs');
+    const guest = new GuestSession(transport, guestPort, 'Alice', callbacks().handlers);
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    // Guest only receives the player-visible condition, never the GM-only HP bar.
+    const guestGoblin = guestPort.character!.sheets[0].widgets[0].data.gridMapTokens![0];
+    expect(guestGoblin.attributes!.map((a) => a.id)).toEqual(['a-cond']);
+
+    // Guest moves the Goblin token; host preserves the GM-only HP bar intact!
+    guestPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => ({
+        ...sheet,
+        widgets: sheet.widgets.map((w) => ({
+          ...w,
+          data: {
+            ...w.data,
+            gridMapTokens: w.data.gridMapTokens!.map((t) => t.id === 'tok-goblin' ? { ...t, column: 3, row: 3 } : t),
+          },
+        })),
+      })),
+    }));
+    await settle();
+
+    const hostGoblin = hostPort.character!.sheets[0].widgets[0].data.gridMapTokens![0];
+    expect(hostGoblin.column).toBe(3);
+    expect(hostGoblin.attributes!.map((a) => a.id).sort()).toEqual(['a-cond', 'a-hp']);
+  });
+
+  it('lets guests open and close doors on a GM-locked Grid Map without allowing them to erase walls', async () => {
+    const transport = memoryNetwork();
+    const hostChar: Character = {
+      id: 'host-door',
+      name: 'Dungeon',
+      activeSheetId: 's1',
+      sheets: [{
+        id: 's1',
+        name: 'Map',
+        widgets: [{
+          id: 'map-1',
+          type: 'GRID_MAP',
+          x: 0,
+          y: 0,
+          data: {
+            gridMapLockedForPlayers: true,
+            gridMapFogEnabled: true,
+            gridMapDynamicVision: true,
+            gridMapFogExploration: true,
+            gridMapWalls: [
+              { id: 'w1', start: { column: 3, row: 0 }, end: { column: 3, row: 2 }, kind: 'wall' },
+              { id: 'd1', start: { column: 3, row: 2 }, end: { column: 3, row: 3 }, kind: 'door', isOpen: false },
+              { id: 'w2', start: { column: 3, row: 3 }, end: { column: 3, row: 6 }, kind: 'wall' },
+            ],
+            gridMapTokens: [],
+          },
+        }],
+      }],
+    };
+    const hostPort = new MemoryPort(hostChar, 'host-door');
+    const host = new HostSession(transport, hostPort, 'GM', callbacks().handlers, { mode: 'table' });
+    const hostId = await host.start();
+
+    const guestPort = new MemoryPort(undefined, 'guest-door');
+    const guest = new GuestSession(transport, guestPort, 'Alice', callbacks().handlers);
+    const joined = guest.join(hostId);
+    await vi.advanceTimersByTimeAsync(10);
+    await joined;
+
+    // Guest opens the door AND tries to delete wall w1: door opens, wall w1 stays protected!
+    guestPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => ({
+        ...sheet,
+        widgets: sheet.widgets.map((w) => ({
+          ...w,
+          data: {
+            ...w.data,
+            gridMapWalls: w.data.gridMapWalls!
+              .filter((wall) => wall.id !== 'w1')
+              .map((wall) => wall.id === 'd1' ? { ...wall, isOpen: true } : wall),
+          },
+        })),
+      })),
+    }));
+    await settle();
+
+    const hostWalls = hostPort.character!.sheets[0].widgets[0].data.gridMapWalls!;
+    expect(hostWalls.map((w) => w.id)).toEqual(['w1', 'd1', 'w2']);
+    expect(hostWalls.find((w) => w.id === 'd1')?.isOpen).toBe(true);
+  });
+
+  it('preserves a guest persistent clientId across sessions so linked tokens and explored fog auto-resume', async () => {
+    const transport1 = memoryNetwork();
+    const hostPort = new MemoryPort({
+      id: 'campaign-table',
+      name: 'Campaign',
+      activeSheetId: 's1',
+      sheets: [{
+        id: 's1',
+        name: 'Dungeon',
+        widgets: [{
+          id: 'map-1',
+          type: 'GRID_MAP',
+          x: 0,
+          y: 0,
+          data: {
+            gridMapFogEnabled: true,
+            gridMapFogDefaultHidden: true,
+            gridMapDynamicVision: true,
+            gridMapFogExploration: true,
+            gridMapWalls: [],
+            gridMapTokens: [],
+          },
+        }],
+      }],
+    }, 'campaign-table');
+
+    // Session 1: Alice joins with persistent clientId "p-alice1234", GM places her token, she explores (2,2).
+    const host1 = new HostSession(transport1, hostPort, 'GM', callbacks().handlers, { mode: 'table' });
+    const hostId1 = await host1.start();
+    const alicePort1 = new MemoryPort(undefined, 'alice-table-1');
+    const aliceCb1 = callbacks();
+    const alice1 = new GuestSession(transport1, alicePort1, 'Alice', aliceCb1.handlers, { clientId: 'p-alice1234' });
+    const j1 = alice1.join(hostId1);
+    await vi.advanceTimersByTimeAsync(10);
+    await j1;
+    expect(aliceCb1.log.selfId).toBe('p-alice1234');
+
+    hostPort.edit((char) => ({
+      ...char,
+      sheets: char.sheets.map((sheet) => ({
+        ...sheet,
+        widgets: sheet.widgets.map((w) => ({
+          ...w,
+          data: {
+            ...w.data,
+            gridMapTokens: [{ id: 'tok-aria', name: 'Aria', color: '#1c7ed6', column: 2, row: 2, linkedParticipantId: 'p-alice1234' }],
+            gridMapPlayerExplored: { 'p-alice1234': ['2,2', '2,3'] },
+          },
+        })),
+      })),
+    }));
+    await settle();
+    host1.stop();
+    await settle();
+
+    // Session 2: New host session on the same saved campaign board; Alice rejoins with the same clientId.
+    const transport2 = memoryNetwork();
+    const host2 = new HostSession(transport2, hostPort, 'GM', callbacks().handlers, { mode: 'table' });
+    const hostId2 = await host2.start();
+    const alicePort2 = new MemoryPort(undefined, 'alice-table-2');
+    const aliceCb2 = callbacks();
+    const alice2 = new GuestSession(transport2, alicePort2, 'Alice', aliceCb2.handlers, { clientId: 'p-alice1234' });
+    const j2 = alice2.join(hostId2);
+    await vi.advanceTimersByTimeAsync(10);
+    await j2;
+
+    expect(aliceCb2.log.selfId).toBe('p-alice1234');
+    const resumedMap = alicePort2.character!.sheets[0].widgets[0].data;
+    expect(resumedMap.gridMapTokens![0].linkedParticipantId).toBe('p-alice1234');
+    expect(resumedMap.gridMapPlayerExplored?.['p-alice1234']).toEqual(['2,2', '2,3']);
   });
 });

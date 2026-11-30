@@ -74,6 +74,16 @@ function EventItem({ event, onDelete, onShowSource }: EventItemProps) {
             ) : title}
           </h4>
           <div className="flex flex-shrink-0 items-center gap-1.5 text-[11px] text-theme-muted font-body">
+            {event.visibility === 'whisper' && (
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300" title="Private whisper between player and GM">
+                Whisper
+              </span>
+            )}
+            {event.visibility === 'secret' && (
+              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-600 dark:text-purple-300" title="GM secret (visible only to you)">
+                Secret
+              </span>
+            )}
             {event.author && (
               <span className="flex max-w-[110px] items-center gap-1" title={`By ${event.author}`}>
                 <span

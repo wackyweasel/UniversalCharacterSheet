@@ -75,7 +75,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
     gridMapGridType = 'square',
     gridMapGridSize = 32,
     gridMapGridColor = '#cbd5e1',
-    gridMapWallColor = '#334155',
+    gridMapWallColor = '#64748b',
     gridMapWallWidth = 4,
     gridMapDefaultTokenColor = '#2563eb',
     gridMapCellDistance = 5,
@@ -91,6 +91,12 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
     gridMapBackgroundOffsetX = 0,
     gridMapBackgroundOffsetY = 0,
     gridMapBackgroundOpacity = 1,
+    gridMapFogEnabled = false,
+    gridMapFogDefaultHidden = true,
+    gridMapDynamicVision = true,
+    gridMapFogExploration = true,
+    gridMapDefaultVisionRadius = 6,
+    gridMapLockedForPlayers = true,
   } = widget.data;
   const [cellDistanceDraft, setCellDistanceDraft] = useState(() => String(gridMapCellDistance));
   const [imageError, setImageError] = useState<string | null>(null);
@@ -321,7 +327,9 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
               <input ref={backgroundInputRef} type="file" accept="image/*" className="hidden" tabIndex={-1} onChange={(event) => void handleBackgroundPicked(event)} />
             </div>
             {imageError && <p role="alert" className="mt-1 text-xs text-red-500">{imageError}</p>}
-            <p className="widget-editor__hint mt-2 text-[11px] leading-4 text-theme-muted">The image starts at the top-left corner of the map and is saved inside the sheet.</p>
+            <p className="widget-editor__hint mt-2 text-[11px] leading-4 text-theme-muted">
+              The image starts at the top-left corner of the map and is saved inside the sheet. Use the Calibrate Grid button in the map toolbar to snap printed map squares to the grid automatically.
+            </p>
           </div>
 
           {gridMapBackgroundImage && (
@@ -402,6 +410,82 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
             value={gridMapDefaultTokenColor}
             onChange={(value) => updateData({ gridMapDefaultTokenColor: value })}
           />
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection>
+        <h3 id={`grid-map-vtt-heading-${widget.id}`} className="widget-editor__section-title">VTT &amp; Fog of War</h3>
+        <div className="mt-3 space-y-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-theme-ink">
+            <input
+              type="checkbox"
+              checked={gridMapFogEnabled}
+              onChange={(event) => updateData({ gridMapFogEnabled: event.target.checked })}
+              className="h-4 w-4 accent-theme-accent"
+            />
+            Enable Fog of War layer
+          </label>
+
+          {gridMapFogEnabled && (
+            <>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-theme-ink">
+                <input
+                  type="checkbox"
+                  checked={gridMapFogDefaultHidden}
+                  onChange={(event) => updateData({ gridMapFogDefaultHidden: event.target.checked, gridMapFogCells: [] })}
+                  className="h-4 w-4 accent-theme-accent"
+                />
+                Start shrouded (reveal areas as players explore)
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-theme-ink">
+                <input
+                  type="checkbox"
+                  checked={gridMapDynamicVision}
+                  onChange={(event) => updateData({ gridMapDynamicVision: event.target.checked })}
+                  className="h-4 w-4 accent-theme-accent"
+                />
+                Dynamic token vision (wall-aware line of sight)
+              </label>
+
+              {gridMapDynamicVision && (
+                <>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-theme-ink">
+                    <input
+                      type="checkbox"
+                      checked={gridMapFogExploration}
+                      onChange={(event) => updateData({ gridMapFogExploration: event.target.checked })}
+                      className="h-4 w-4 accent-theme-accent"
+                    />
+                    Remember explored areas (dim fog memory)
+                  </label>
+
+                  <SliderControl
+                    id={`grid-map-vision-radius-${widget.id}`}
+                    label="Default token vision range"
+                    value={gridMapDefaultVisionRadius}
+                    min={1}
+                    max={20}
+                    format={(value) => `${value} cells (${Math.round(value * gridMapCellDistance * 10) / 10} ${gridMapDistanceUnit.trim() || 'ft'})`}
+                    onChange={(value) => updateData({ gridMapDefaultVisionRadius: value })}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-theme-ink">
+            <input
+              type="checkbox"
+              checked={gridMapLockedForPlayers}
+              onChange={(event) => updateData({ gridMapLockedForPlayers: event.target.checked })}
+              className="h-4 w-4 accent-theme-accent"
+            />
+            GM-only Fog, Walls, Templates &amp; Calibration in live sessions
+          </label>
+          <p className="widget-editor__hint text-[11px] leading-4 text-theme-muted">
+            When enabled, players can still move visible tokens and use temporary rulers/AoE previews, while GM map layers stay protected.
+          </p>
         </div>
       </CollapsibleSection>
     </div>

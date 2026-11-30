@@ -13,7 +13,8 @@ import { useStorageWorkspaceStore } from './store/useStorageWorkspaceStore';
 import WorkspaceConflictDialog from './components/WorkspaceConflictDialog';
 import GoogleDriveAutoReconnect from './components/GoogleDriveAutoReconnect';
 import SessionDialog, { SessionIndicator } from './components/SessionDialog';
-import { clearJoinHash, readJoinIdFromLocation, useSessionStore } from './store/useSessionStore';
+import GmSheetPeekModal from './components/GmSheetPeekModal';
+import { clearJoinHash, readJoinLinkFromLocation, useSessionStore } from './store/useSessionStore';
 
 interface SheetErrorBoundaryProps {
   children: ReactNode;
@@ -88,14 +89,14 @@ function App() {
     recordVisit();
   }, [activeCharacterId, recordVisit]);
 
-  // A join link (#join=<session id>) opens a confirmation once the workspace has loaded.
+  // A join link (#join=<session id>[&role=spectator]) opens a confirmation once the workspace has loaded.
   useEffect(() => {
     if (!isWorkspaceHydrated) return;
     const openJoinLink = () => {
-      const hostId = readJoinIdFromLocation();
-      if (!hostId) return;
+      const parsed = readJoinLinkFromLocation();
+      if (!parsed) return;
       clearJoinHash();
-      useSessionStore.getState().setPendingJoinId(hostId);
+      useSessionStore.getState().setPendingJoinId(parsed.hostId, parsed.role);
     };
     openJoinLink();
     window.addEventListener('hashchange', openJoinLink);
@@ -193,6 +194,7 @@ function App() {
       <EventPromptHost />
       <SessionIndicator />
       <SessionDialog />
+      <GmSheetPeekModal />
     </div>
   );
 }

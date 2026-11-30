@@ -240,6 +240,8 @@ interface StoreState {
   selectSheet: (sheetId: string) => void;
   deleteSheet: (sheetId: string) => void;
   renameSheet: (sheetId: string, name: string) => void;
+  toggleSheetGmOnly: (sheetId: string) => void;
+  setCharacterTableStatSlots: (characterId: string, slots: Character['tableStatSlots']) => void;
   reorderSheets: (sheetIds: string[]) => void;
   
   // Widget Actions (for active character's active sheet)
@@ -980,6 +982,27 @@ export const useStore = create<StoreState>((rawSet, get) => {
       };
     }),
 
+    toggleSheetGmOnly: (sheetId) => set((state) => {
+      if (!state.activeCharacterId) return state;
+      return {
+        characters: state.characters.map((c) => {
+          if (c.id !== state.activeCharacterId) return c;
+          return {
+            ...c,
+            sheets: c.sheets.map((s) => (
+              s.id === sheetId ? { ...s, gmOnly: !s.gmOnly } : s
+            )),
+          };
+        }),
+      };
+    }),
+
+    setCharacterTableStatSlots: (characterId, slots) => set((state) => ({
+      characters: state.characters.map((c) => (
+        c.id === characterId ? { ...c, tableStatSlots: slots } : c
+      )),
+    })),
+
     reorderSheets: (sheetIds) => {
       const character = get().characters.find(c => c.id === get().activeCharacterId);
       if (!character || sheetIds.length !== character.sheets.length) return;
@@ -1017,11 +1040,11 @@ export const useStore = create<StoreState>((rawSet, get) => {
         const DEFAULT_WIDTH = 200;
         const DEFAULT_HEIGHT = 120;
         const newWidgetWidth = snapWidgetDimension(
-          type === 'GRID_MAP' ? 360 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : DEFAULT_WIDTH,
+          type === 'GRID_MAP' ? 640 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : DEFAULT_WIDTH,
           DEFAULT_WIDTH,
         ) ?? DEFAULT_WIDTH;
         const newWidgetHeight = snapWidgetDimension(
-          type === 'GRID_MAP' ? 320 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : DEFAULT_HEIGHT,
+          type === 'GRID_MAP' ? 460 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : DEFAULT_HEIGHT,
           DEFAULT_HEIGHT,
         ) ?? DEFAULT_HEIGHT;
         const GAP = 20;

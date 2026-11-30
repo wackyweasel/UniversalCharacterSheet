@@ -1,6 +1,8 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Shield, Swords, Users } from 'lucide-react';
 import { GridMapAttributeKind, GridMapToken, GridMapTokenAttribute, GridMapTokenSize } from '../../types';
+import type { PartyMemberSnapshot } from '../../collab/partyStats';
 import {
   ATTRIBUTE_PRESETS,
   CONDITION_PRESETS,
@@ -16,12 +18,23 @@ import {
 } from '../../utils/gridMapTokens';
 import { CheckIcon, EyeIcon, MinusIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from '../icons';
 
-export type GridMapTokenDraft = Pick<GridMapToken, 'name' | 'color' | 'size' | 'image' | 'showName' | 'attributes'>;
+export type GridMapTokenDraft = Pick<
+  GridMapToken,
+  'name' | 'color' | 'size' | 'image' | 'showName' | 'hidden' | 'linkedParticipantId' | 'linkedInitiativeName' | 'linkedHealthWidgetId' | 'visionRadius' | 'attributes'
+>;
 
 interface Props {
   mode: 'add' | 'edit';
   token: GridMapTokenDraft;
   gridType: 'square' | 'hex';
+  defaultVisionRadius?: number;
+  cellDistance?: number;
+  distanceUnit?: string;
+  partyMembers?: readonly PartyMemberSnapshot[];
+  initiativeNames?: readonly string[];
+  healthBars?: ReadonlyArray<{ id: string; label: string }>;
+  canEditGmOptions?: boolean;
+  onAddToInitiative?: (draft: GridMapTokenDraft) => boolean;
   onSave: (draft: GridMapTokenDraft) => void;
   onDelete?: () => void;
   onCancel: () => void;
@@ -96,13 +109,15 @@ function Stepper({ label, onStep, children }: StepperProps & { children: ReactNo
 
 interface AttributeRowProps {
   attribute: GridMapTokenAttribute;
+  canEditGmOptions: boolean;
   onChange: (changes: Partial<GridMapTokenAttribute>) => void;
   onRemove: () => void;
 }
 
-function AttributeRow({ attribute, onChange, onRemove }: AttributeRowProps) {
+function AttributeRow({ attribute, canEditGmOptions, onChange, onRemove }: AttributeRowProps) {
   const color = attribute.color || '#475569';
   const label = attribute.name || KIND_LABELS[attribute.kind];
+  const visibleToPlayers = attribute.visibleToPlayers !== false;
 
   return (
     <li className="rounded-theme border border-theme-border bg-theme-background/60 p-2" style={{ borderLeftColor: color, borderLeftWidth: 4 }}>
@@ -132,6 +147,23 @@ function AttributeRow({ attribute, onChange, onRemove }: AttributeRowProps) {
         >
           {attribute.showOnToken ? <EyeIcon className="h-4 w-4" /> : <EyeOffIcon className="h-4 w-4" />}
         </button>
+        {canEditGmOptions && (
+          <button
+            type="button"
+            aria-label={visibleToPlayers ? `Hide ${label} from players (make GM-only)` : `Show ${label} to players`}
+            aria-pressed={!visibleToPlayers}
+            title={visibleToPlayers ? 'Visible to players — click to make GM-only' : 'GM only (hidden from players) — click to share'}
+            onClick={() => onChange({ visibleToPlayers: !visibleToPlayers })}
+            className={`flex h-8 flex-shrink-0 items-center justify-center gap-1 rounded-button border px-1.5 text-[10px] font-bold transition-colors ${
+              visibleToPlayers
+                ? 'border-theme-border bg-theme-paper text-theme-ink hover:bg-theme-accent/10'
+                : 'border-amber-500 bg-amber-500/20 text-amber-600 dark:text-amber-300'
+            }`}
+          >
+            {visibleToPlayers ? <Users className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
+            <span>{visibleToPlayers ? 'All' : 'GM'}</span>
+          </button>
+        )}
         <button type="button" aria-label={`Remove ${label}`} onClick={onRemove} className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-button text-theme-muted hover:bg-red-500/15 hover:text-red-500">
           <TrashIcon className="h-4 w-4" />
         </button>
@@ -176,15 +208,38 @@ function AttributeRow({ attribute, onChange, onRemove }: AttributeRowProps) {
   );
 }
 
-export function GridMapTokenDialog({ mode, token, gridType, onSave, onDelete, onCancel }: Props) {
+export function GridMapTokenDialog({
+  mode,
+  token,
+  gridType,
+  defaultVisionRadius = 6,
+  cellDistance = 5,
+  distanceUnit = 'ft',
+  partyMembers = [],
+  initiativeNames = [],
+  healthBars = [],
+  canEditGmOptions = true,
+  onAddToInitiative,
+  onSave,
+  onDelete,
+  onCancel,
+}: Props) {
   const [name, setName] = useState(token.name);
   const [color, setColor] = useState(token.color);
   const [size, setSize] = useState<GridMapTokenSize>(token.size || 'medium');
   const [image, setImage] = useState(token.image);
   const [showName, setShowName] = useState(token.showName !== false);
+  const [hidden, setHidden] = useState(Boolean(token.hidden));
+  const [linkedParticipantId, setLinkedParticipantId] = useState(token.linkedParticipantId || '');
+  const [linkedInitiativeName, setLinkedInitiativeName] = useState(token.linkedInitiativeName || '');
+  const [linkedHealthWidgetId, setLinkedHealthWidgetId] = useState(token.linkedHealthWidgetId || '');
+  const [visionRadiusDraft, setVisionRadiusDraft] = useState(
+    token.visionRadius === undefined ? '' : String(token.visionRadius),
+  );
   const [attributes, setAttributes] = useState<GridMapTokenAttribute[]>(() => (token.attributes || []).map((attribute) => ({ ...attribute })));
   const [imageError, setImageError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [addedToInit, setAddedToInit] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameId = useRef(`grid-map-token-name-${Math.random().toString(36).slice(2)}`).current;
 
@@ -235,12 +290,18 @@ export function GridMapTokenDialog({ mode, token, gridType, onSave, onDelete, on
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmedName) return;
+    const parsedVision = visionRadiusDraft.trim() === '' ? undefined : Math.max(0, Math.min(30, Number(visionRadiusDraft)));
     onSave({
       name: trimmedName,
       color,
       size,
       image,
       showName,
+      ...(hidden ? { hidden: true } : { hidden: undefined }),
+      ...(linkedParticipantId ? { linkedParticipantId } : { linkedParticipantId: undefined }),
+      ...(linkedInitiativeName.trim() ? { linkedInitiativeName: linkedInitiativeName.trim() } : { linkedInitiativeName: undefined }),
+      ...(linkedHealthWidgetId && !linkedParticipantId ? { linkedHealthWidgetId } : { linkedHealthWidgetId: undefined }),
+      ...(parsedVision !== undefined && Number.isFinite(parsedVision) ? { visionRadius: parsedVision } : { visionRadius: undefined }),
       attributes: normalizeAttributes(attributes),
     });
   };
@@ -339,7 +400,103 @@ export function GridMapTokenDialog({ mode, token, gridType, onSave, onDelete, on
               <input type="checkbox" checked={showName} onChange={(event) => setShowName(event.target.checked)} className="h-4 w-4 accent-theme-accent" />
               Show name on token
             </label>
+
+            {canEditGmOptions && (
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.target.checked)} className="h-4 w-4 accent-theme-accent" />
+                Hidden from players (GM only)
+              </label>
+            )}
+
+            <div>
+              <label htmlFor={`${nameId}-vision`} className="mb-1 block text-xs font-medium">
+                Vision range (cells){' '}
+                <span className="font-normal text-theme-muted">
+                  (blank = map default: {defaultVisionRadius} cells / {Math.round(defaultVisionRadius * cellDistance * 10) / 10} {distanceUnit.trim() || 'ft'}, 0 = blind)
+                </span>
+              </label>
+              <input
+                id={`${nameId}-vision`}
+                type="number"
+                min={0}
+                max={30}
+                placeholder={`Map default (${defaultVisionRadius} cells)`}
+                value={visionRadiusDraft}
+                onChange={(event) => setVisionRadiusDraft(event.target.value)}
+                className={fieldClass}
+              />
+            </div>
           </section>
+
+          {(partyMembers.length > 0 || initiativeNames.length > 0 || healthBars.length > 0) && (
+            <section className="space-y-2.5 rounded-theme border border-theme-border bg-theme-background/50 p-3" aria-label="Live links">
+              <h4 className={sectionTitleClass}>Live Links</h4>
+              {partyMembers.length > 0 && (
+                <div>
+                  <label htmlFor={`${nameId}-party-link`} className="mb-1 block text-xs font-medium">
+                    Sync with connected player
+                  </label>
+                  <select
+                    id={`${nameId}-party-link`}
+                    value={linkedParticipantId}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setLinkedParticipantId(nextId);
+                      const member = partyMembers.find((m) => m.participantId === nextId);
+                      if (member && !name.trim()) setName(member.characterName);
+                    }}
+                    className={`${fieldClass} h-9`}
+                  >
+                    <option value="">None (manual token)</option>
+                    {partyMembers.map((member) => (
+                      <option key={member.participantId} value={member.participantId}>
+                        {member.characterName}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-theme-muted">Live-syncs this player&apos;s mapped HP bar, stats, portrait, and conditions.</p>
+                </div>
+              )}
+
+              {initiativeNames.length > 0 && (
+                <div>
+                  <label htmlFor={`${nameId}-init-link`} className="mb-1 block text-xs font-medium">
+                    Initiative turn highlight
+                  </label>
+                  <select
+                    id={`${nameId}-init-link`}
+                    value={linkedInitiativeName}
+                    onChange={(event) => setLinkedInitiativeName(event.target.value)}
+                    className={`${fieldClass} h-9`}
+                  >
+                    <option value="">Auto-match by token name</option>
+                    {initiativeNames.map((entryName) => (
+                      <option key={entryName} value={entryName}>{entryName}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {healthBars.length > 0 && !linkedParticipantId && (
+                <div>
+                  <label htmlFor={`${nameId}-hp-link`} className="mb-1 block text-xs font-medium">
+                    Sync bar with Health Bar widget
+                  </label>
+                  <select
+                    id={`${nameId}-hp-link`}
+                    value={linkedHealthWidgetId}
+                    onChange={(event) => setLinkedHealthWidgetId(event.target.value)}
+                    className={`${fieldClass} h-9`}
+                  >
+                    <option value="">None</option>
+                    {healthBars.map((bar) => (
+                      <option key={bar.id} value={bar.id}>{bar.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="space-y-3" aria-label="Token attributes">
             <div>
@@ -382,16 +539,28 @@ export function GridMapTokenDialog({ mode, token, gridType, onSave, onDelete, on
             </div>
 
             {attributes.length > 0 ? (
-              <ul className="space-y-2">
-                {attributes.map((attribute) => (
-                  <AttributeRow
-                    key={attribute.id}
-                    attribute={attribute}
-                    onChange={(changes) => updateAttribute(attribute.id, changes)}
-                    onRemove={() => setAttributes((current) => current.filter((candidate) => candidate.id !== attribute.id))}
-                  />
-                ))}
-              </ul>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wide text-theme-muted">
+                  <span>Attribute</span>
+                  <div className="flex items-center gap-2 pr-9">
+                    <span className="w-8 text-center" title="Show or hide this attribute on the map token">On Map</span>
+                    {canEditGmOptions && (
+                      <span className="w-11 text-center" title="All = visible to players; GM = private to GM only">Players</span>
+                    )}
+                  </div>
+                </div>
+                <ul className="space-y-2">
+                  {attributes.map((attribute) => (
+                    <AttributeRow
+                      key={attribute.id}
+                      attribute={attribute}
+                      canEditGmOptions={canEditGmOptions}
+                      onChange={(changes) => updateAttribute(attribute.id, changes)}
+                      onRemove={() => setAttributes((current) => current.filter((candidate) => candidate.id !== attribute.id))}
+                    />
+                  ))}
+                </ul>
+              </div>
             ) : (
               <p className="rounded-theme border border-dashed border-theme-border px-3 py-4 text-center text-xs text-theme-muted">
                 No attributes yet. Add health, armor class, conditions, or anything else to track on this token.
@@ -412,6 +581,37 @@ export function GridMapTokenDialog({ mode, token, gridType, onSave, onDelete, on
               Delete
             </button>
           ))}
+          {onAddToInitiative && !confirmDelete && (
+            <button
+              type="button"
+              disabled={!trimmedName}
+              onClick={() => {
+                const parsedVision = visionRadiusDraft.trim() === '' ? undefined : Math.max(0, Math.min(30, Number(visionRadiusDraft)));
+                const ok = onAddToInitiative({
+                  name: trimmedName,
+                  color,
+                  size,
+                  image,
+                  showName,
+                  ...(hidden ? { hidden: true } : { hidden: undefined }),
+                  ...(linkedParticipantId ? { linkedParticipantId } : { linkedParticipantId: undefined }),
+                  ...(linkedInitiativeName.trim() ? { linkedInitiativeName: linkedInitiativeName.trim() } : { linkedInitiativeName: undefined }),
+                  ...(linkedHealthWidgetId && !linkedParticipantId ? { linkedHealthWidgetId } : { linkedHealthWidgetId: undefined }),
+                  ...(parsedVision !== undefined && Number.isFinite(parsedVision) ? { visionRadius: parsedVision } : { visionRadius: undefined }),
+                  attributes: normalizeAttributes(attributes),
+                });
+                if (ok) {
+                  setAddedToInit(true);
+                  window.setTimeout(() => setAddedToInit(false), 1800);
+                }
+              }}
+              className="widget-control flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-40"
+              title="Add this token to the Initiative Tracker (uses its Init attribute if present)"
+            >
+              <Swords className="h-3.5 w-3.5" />
+              {addedToInit ? 'In Initiative!' : 'Add to Initiative'}
+            </button>
+          )}
           <div className="ml-auto flex gap-2">
             <button type="button" onClick={onCancel} className="widget-control px-3 py-1.5 text-sm">Cancel</button>
             <button type="submit" disabled={!trimmedName} className="widget-control widget-control--primary flex items-center gap-1.5 px-3 py-1.5 text-sm">

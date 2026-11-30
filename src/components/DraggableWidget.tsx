@@ -2,6 +2,7 @@ import { memo, useRef, useState, useEffect, useCallback, useMemo, useSyncExterna
 import { useShallow } from 'zustand/react/shallow';
 import { Widget, WidgetType } from '../types';
 import { useStore, type WidgetSelectionSource } from '../store/useStore';
+import { useSessionStore } from '../store/useSessionStore';
 import { useTutorialStore, getTutorialStepIndex } from '../store/useTutorialStore';
 import { usePrintStore } from '../store/usePrintStore';
 import { useSheetSettingsStore } from '../store/useSheetSettingsStore';
@@ -717,11 +718,17 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
   // Hover, selection, drag and placement re-renders reuse the same element, so React skips the content subtree.
   const widgetContent = useMemo(renderContent, [renderedWidget, mode, widgetWidth, widgetHeight, scale]);
 
+  const sessionRole = useSessionStore((state) => state.role);
+  const sessionMode = useSessionStore((state) => state.sessionMode);
+  const sessionCharacterId = useSessionStore((state) => state.characterId);
+  const activeCharacterId = useStore((state) => state.activeCharacterId);
+  const isGuestOnTableBoard = sessionRole === 'guest' && sessionMode === 'table' && sessionCharacterId === activeCharacterId;
+
   const showControls = isHovered || isSelected;
-  const showSelection = isSelected && mode !== 'print';
-  const canArrange = mode !== 'print' && !widget.locked;
+  const showSelection = isSelected && mode !== 'print' && !isGuestOnTableBoard;
+  const canArrange = mode !== 'print' && !widget.locked && !isGuestOnTableBoard;
   const showTapBar = isTapRevealed && canArrange;
-  const showMenuTrigger = mode !== 'print' && menuAllowed && (isSelected || menu !== null || isMenuTutorialTarget);
+  const showMenuTrigger = mode !== 'print' && !isGuestOnTableBoard && menuAllowed && (isSelected || menu !== null || isMenuTutorialTarget);
   const position = resizePreview ?? followPreview ?? widget;
 
   return (
@@ -940,8 +947,8 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
             </>
           )}
 
-          <div ref={contentRef} className={`widget-content ${mode !== 'print' && widget.autoStack?.allowScroll ? 'widget-content--scrollable' : ''} ${mode !== 'print' && hasEditableWidgetHeader && widget.type !== 'LABEL' ? 'widget-content--editable-header' : ''} ${mode !== 'print' && hasEditableWidgetHeader && hasInlineWidgetHeader ? 'widget-content--progress-inline-edit' : ''} ${isWidgetHeaderHidden ? 'widget-content--header-hidden' : ''}`}>
-            {mode !== 'print' && hasEditableWidgetHeader && widget.type !== 'LABEL' && (
+          <div ref={contentRef} className={`widget-content ${mode !== 'print' && widget.autoStack?.allowScroll ? 'widget-content--scrollable' : ''} ${mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && widget.type !== 'LABEL' ? 'widget-content--editable-header' : ''} ${mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && hasInlineWidgetHeader ? 'widget-content--progress-inline-edit' : ''} ${isWidgetHeaderHidden ? 'widget-content--header-hidden' : ''}`}>
+            {mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && widget.type !== 'LABEL' && (
               <Tooltip content={`Edit ${widget.data.label || 'widget'}`}>
                 <button
                   type="button"

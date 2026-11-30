@@ -88,6 +88,10 @@ export function Tooltip({ content: rawContent, children, placement = 'above' }: 
       onMouseMove(e);
       children.props.onMouseMove?.(e);
     } : children.props.onMouseMove,
+    onPointerDown: content ? (e: React.PointerEvent) => {
+      hide();
+      children.props.onPointerDown?.(e);
+    } : children.props.onPointerDown,
   });
 
   return (

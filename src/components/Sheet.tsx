@@ -41,6 +41,7 @@ import WorkspaceToggleGroup from './WorkspaceToggleGroup';
 import SheetToolbar from './SheetToolbar';
 import PrintToolbar from './PrintToolbar';
 import { Tooltip } from './Tooltip';
+import { Eye, EyeOff } from 'lucide-react';
 import { MenuIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, TrashIcon, CheckIcon, MinusIcon, PlusIcon, ArrowUpDownIcon, GripVerticalIcon } from './icons';
 const MIN_CANVAS_SCALE = 0.1;
 const MAX_CANVAS_SCALE = 5;
@@ -225,6 +226,7 @@ export default function Sheet() {
   const selectSheet = useStore((state) => state.selectSheet);
   const deleteSheet = useStore((state) => state.deleteSheet);
   const renameSheet = useStore((state) => state.renameSheet);
+  const toggleSheetGmOnly = useStore((state) => state.toggleSheetGmOnly);
   const reorderSheets = useStore((state) => state.reorderSheets);
   const createTransientCharacterFromPreset = useStore((state) => state.createTransientCharacterFromPreset);
   const cleanupTransientCharacters = useStore((state) => state.cleanupTransientCharacters);
@@ -1709,6 +1711,11 @@ export default function Sheet() {
                     className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-body text-theme-ink transition-colors hover:bg-theme-accent hover:text-theme-paper ${isActiveSheet ? 'font-semibold' : ''}`}
                   >
                     <span className="min-w-0 flex-1 truncate">{sheet.name}</span>
+                    {sheet.gmOnly && (
+                      <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold uppercase text-amber-600 dark:text-amber-300">
+                        GM
+                      </span>
+                    )}
                     {isActiveSheet && <CheckIcon className="h-4 w-4 shrink-0" />}
                   </button>
                 );
@@ -2555,10 +2562,25 @@ export default function Sheet() {
                       className={`flex h-9 min-w-0 flex-1 items-center gap-2 pr-3 text-left text-sm font-body focus:outline-none ${canManage ? '' : 'pl-3'} ${isActiveSheet ? 'font-semibold' : ''}`}
                     >
                       <span className="min-w-0 flex-1 truncate">{sheet.name}</span>
+                      {sheet.gmOnly && (
+                        <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold uppercase text-amber-600 dark:text-amber-300" title="Hidden from guests in live sessions">
+                          GM
+                        </span>
+                      )}
                       {isActiveSheet && <CheckIcon className="h-4 w-4 shrink-0" />}
                     </button>
                     {canManage && (
                       <span className="absolute inset-y-0 right-0 flex items-center gap-0.5 bg-theme-accent pl-2 pr-1 text-theme-paper opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:pl-0 [@media(hover:none)]:text-inherit [@media(hover:none)]:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => toggleSheetGmOnly(sheet.id)}
+                          aria-label={sheet.gmOnly ? `Make ${sheet.name} visible to guests` : `Mark ${sheet.name} GM-only`}
+                          aria-pressed={Boolean(sheet.gmOnly)}
+                          title={sheet.gmOnly ? 'GM-only (hidden in live sessions) — click to share' : 'Visible in live sessions — click to hide (GM-only)'}
+                          className="flex h-7 w-7 items-center justify-center rounded-button transition-colors hover:bg-theme-accent-hover"
+                        >
+                          {sheet.gmOnly ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {

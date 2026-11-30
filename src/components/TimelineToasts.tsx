@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTimelineStore, useCurrentCharacterEvents, TimelineEvent } from '../store/useTimelineStore';
 import { useStore } from '../store/useStore';
+import { useSessionStore } from '../store/useSessionStore';
 import { EVENT_TIMELINE_TYPE } from '../events/constants';
 
 const MAX_VISIBLE = 3;
@@ -37,6 +38,12 @@ function Toast({ event, onDone }: { event: TimelineEvent; onDone: (id: string) =
         <p className="font-bold text-sm font-heading break-words">
           {event.widgetLabel || event.widgetType}
           {event.author && <span className="ml-1.5 text-xs font-normal font-body opacity-80">· {event.author}</span>}
+          {event.visibility === 'whisper' && (
+            <span className="ml-1.5 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-bold font-body text-amber-600 dark:text-amber-300">Whisper</span>
+          )}
+          {event.visibility === 'secret' && (
+            <span className="ml-1.5 rounded bg-purple-500/20 px-1 py-0.5 text-[10px] font-bold font-body text-purple-600 dark:text-purple-300">Secret</span>
+          )}
         </p>
         <p className="text-sm font-body leading-snug break-words whitespace-pre-line">{event.description}</p>
       </div>
@@ -51,11 +58,15 @@ export default function TimelineToasts() {
   const showEvents = useTimelineStore((s) => s.showEvents);
   const activeCharacterId = useStore((s) => s.activeCharacterId);
   const events = useCurrentCharacterEvents();
+  const liveFeed = useSessionStore((s) => s.liveFeed);
+  const sessionPhase = useSessionStore((s) => s.phase);
+  const sharedCharacterId = useSessionStore((s) => s.characterId);
   const [toasts, setToasts] = useState<TimelineEvent[]>([]);
   const seenRef = useRef<{ characterId: string | null; ids: Set<string> }>({
     characterId: activeCharacterId,
     ids: new Set(events.map((event) => event.id)),
   });
+  const seenFeedRef = useRef<Set<string>>(new Set(liveFeed.map((entry) => entry.id)));
 
   useEffect(() => {
     const seen = seenRef.current;
@@ -79,9 +90,21 @@ export default function TimelineToasts() {
     setToasts((current) => [...current, ...incoming].slice(-MAX_VISIBLE));
   }, [events, activeCharacterId, enabled, panelOpen, showFormulas, showEvents]);
 
+  // Surface incoming Table Mode live feed entries even while a player is viewing their own character sheet.
   useEffect(() => {
-    if (!enabled || panelOpen) setToasts([]);
-  }, [enabled, panelOpen]);
+    const now = Date.now();
+    const fresh = liveFeed.filter((entry) => !seenFeedRef.current.has(entry.id));
+    fresh.forEach((entry) => seenFeedRef.current.add(entry.id));
+    if (sessionPhase !== 'active' || activeCharacterId === sharedCharacterId || fresh.length === 0) return;
+    const recent = fresh.filter((entry) => now - entry.timestamp < FRESH_MS);
+    if (recent.length === 0) return;
+    setToasts((current) => [...current, ...recent].slice(-MAX_VISIBLE));
+  }, [liveFeed, sessionPhase, activeCharacterId, sharedCharacterId]);
+
+  useEffect(() => {
+    if (!enabled && sessionPhase !== 'active') setToasts([]);
+    else if (panelOpen) setToasts([]);
+  }, [enabled, panelOpen, sessionPhase]);
 
   const dismiss = useRef((id: string) => setToasts((current) => current.filter((toast) => toast.id !== id))).current;
 
