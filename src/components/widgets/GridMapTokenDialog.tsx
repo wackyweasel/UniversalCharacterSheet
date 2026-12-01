@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Shield, Swords, Users } from 'lucide-react';
-import { GridMapAttributeKind, GridMapToken, GridMapTokenAttribute, GridMapTokenSize } from '../../types';
+import { ChevronDown, ChevronRight, Shield, SlidersHorizontal, Swords, Users } from 'lucide-react';
+import { GridMapAttributeKind, GridMapGridType, GridMapToken, GridMapTokenAttribute, GridMapTokenSize } from '../../types';
 import type { PartyMemberSnapshot } from '../../collab/partyStats';
 import {
   ATTRIBUTE_PRESETS,
@@ -26,7 +26,7 @@ export type GridMapTokenDraft = Pick<
 interface Props {
   mode: 'add' | 'edit';
   token: GridMapTokenDraft;
-  gridType: 'square' | 'hex';
+  gridType: GridMapGridType;
   defaultVisionRadius?: number;
   cellDistance?: number;
   distanceUnit?: string;
@@ -240,6 +240,15 @@ export function GridMapTokenDialog({
   const [imageError, setImageError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [addedToInit, setAddedToInit] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(
+    token.visionRadius !== undefined
+    || token.linkedParticipantId
+    || token.linkedInitiativeName
+    || token.linkedHealthWidgetId,
+  ));
+  const [conditionsOpen, setConditionsOpen] = useState(() => (
+    (token.attributes || []).some((attribute) => attribute.kind === 'condition')
+  ));
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameId = useRef(`grid-map-token-name-${Math.random().toString(36).slice(2)}`).current;
 
@@ -370,6 +379,9 @@ export function GridMapTokenDialog({
                 <label htmlFor={`${nameId}-size`} className="mb-1 block text-xs font-medium">Size</label>
                 <select id={`${nameId}-size`} value={size} onChange={(event) => setSize(event.target.value as GridMapTokenSize)} className={`${fieldClass} h-9`}>
                   {TOKEN_SIZES.map((option) => {
+                    if (gridType === 'free') {
+                      return <option key={option} value={option}>{TOKEN_SIZE_NAMES[option]}</option>;
+                    }
                     const count = cells[option];
                     const unit = gridType === 'hex' ? (count <= 1 ? 'hex' : 'hexes') : (count <= 1 ? 'square' : 'squares');
                     return <option key={option} value={option}>{TOKEN_SIZE_NAMES[option]} - {count} {unit}</option>;
@@ -407,96 +419,135 @@ export function GridMapTokenDialog({
                 Hidden from players (GM only)
               </label>
             )}
-
-            <div>
-              <label htmlFor={`${nameId}-vision`} className="mb-1 block text-xs font-medium">
-                Vision range (cells){' '}
-                <span className="font-normal text-theme-muted">
-                  (blank = map default: {defaultVisionRadius} cells / {Math.round(defaultVisionRadius * cellDistance * 10) / 10} {distanceUnit.trim() || 'ft'}, 0 = blind)
-                </span>
-              </label>
-              <input
-                id={`${nameId}-vision`}
-                type="number"
-                min={0}
-                max={30}
-                placeholder={`Map default (${defaultVisionRadius} cells)`}
-                value={visionRadiusDraft}
-                onChange={(event) => setVisionRadiusDraft(event.target.value)}
-                className={fieldClass}
-              />
-            </div>
           </section>
 
-          {(partyMembers.length > 0 || initiativeNames.length > 0 || healthBars.length > 0) && (
-            <section className="space-y-2.5 rounded-theme border border-theme-border bg-theme-background/50 p-3" aria-label="Live links">
-              <h4 className={sectionTitleClass}>Live Links</h4>
-              {partyMembers.length > 0 && (
-                <div>
-                  <label htmlFor={`${nameId}-party-link`} className="mb-1 block text-xs font-medium">
-                    Sync with connected player
-                  </label>
-                  <select
-                    id={`${nameId}-party-link`}
-                    value={linkedParticipantId}
-                    onChange={(event) => {
-                      const nextId = event.target.value;
-                      setLinkedParticipantId(nextId);
-                      const member = partyMembers.find((m) => m.participantId === nextId);
-                      if (member && !name.trim()) setName(member.characterName);
-                    }}
-                    className={`${fieldClass} h-9`}
-                  >
-                    <option value="">None (manual token)</option>
-                    {partyMembers.map((member) => (
-                      <option key={member.participantId} value={member.participantId}>
-                        {member.characterName}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-[11px] text-theme-muted">Live-syncs this player&apos;s mapped HP bar, stats, portrait, and conditions.</p>
-                </div>
-              )}
+          {(() => {
+            const hasLiveLinks = partyMembers.length > 0 || initiativeNames.length > 0 || healthBars.length > 0;
+            const summaryParts: string[] = [];
+            if (visionRadiusDraft.trim() !== '') {
+              summaryParts.push(`Vision: ${visionRadiusDraft} cells`);
+            } else {
+              summaryParts.push(`Vision: default (${defaultVisionRadius} cells)`);
+            }
+            if (linkedParticipantId) {
+              const member = partyMembers.find((m) => m.participantId === linkedParticipantId);
+              if (member) summaryParts.push(`Player: ${member.characterName}`);
+            }
+            if (linkedInitiativeName.trim()) summaryParts.push(`Init: ${linkedInitiativeName.trim()}`);
+            if (linkedHealthWidgetId && !linkedParticipantId) {
+              const bar = healthBars.find((b) => b.id === linkedHealthWidgetId);
+              if (bar) summaryParts.push(`HP bar: ${bar.label}`);
+            }
+            return (
+              <section className="rounded-theme border border-theme-border bg-theme-background/50" aria-label="Vision and live links">
+                <button
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:text-theme-accent"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-theme-accent" />
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold text-theme-ink">
+                      {hasLiveLinks ? 'Vision & Live Links' : 'Vision range'}
+                    </span>
+                    <p className="truncate text-[11px] text-theme-muted">{summaryParts.join(' · ')}</p>
+                  </div>
+                  {advancedOpen
+                    ? <ChevronDown className="h-4 w-4 shrink-0 text-theme-muted" />
+                    : <ChevronRight className="h-4 w-4 shrink-0 text-theme-muted" />}
+                </button>
 
-              {initiativeNames.length > 0 && (
-                <div>
-                  <label htmlFor={`${nameId}-init-link`} className="mb-1 block text-xs font-medium">
-                    Initiative turn highlight
-                  </label>
-                  <select
-                    id={`${nameId}-init-link`}
-                    value={linkedInitiativeName}
-                    onChange={(event) => setLinkedInitiativeName(event.target.value)}
-                    className={`${fieldClass} h-9`}
-                  >
-                    <option value="">Auto-match by token name</option>
-                    {initiativeNames.map((entryName) => (
-                      <option key={entryName} value={entryName}>{entryName}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                {advancedOpen && (
+                  <div className="space-y-3 border-t border-theme-border/60 p-3">
+                    <div>
+                      <label htmlFor={`${nameId}-vision`} className="mb-1 block text-xs font-medium">
+                        Vision range (cells){' '}
+                        <span className="font-normal text-theme-muted">
+                          (blank = map default: {defaultVisionRadius} cells / {Math.round(defaultVisionRadius * cellDistance * 10) / 10} {distanceUnit.trim() || 'ft'}, 0 = blind)
+                        </span>
+                      </label>
+                      <input
+                        id={`${nameId}-vision`}
+                        type="number"
+                        min={0}
+                        max={30}
+                        placeholder={`Map default (${defaultVisionRadius} cells)`}
+                        value={visionRadiusDraft}
+                        onChange={(event) => setVisionRadiusDraft(event.target.value)}
+                        className={fieldClass}
+                      />
+                    </div>
 
-              {healthBars.length > 0 && !linkedParticipantId && (
-                <div>
-                  <label htmlFor={`${nameId}-hp-link`} className="mb-1 block text-xs font-medium">
-                    Sync bar with Health Bar widget
-                  </label>
-                  <select
-                    id={`${nameId}-hp-link`}
-                    value={linkedHealthWidgetId}
-                    onChange={(event) => setLinkedHealthWidgetId(event.target.value)}
-                    className={`${fieldClass} h-9`}
-                  >
-                    <option value="">None</option>
-                    {healthBars.map((bar) => (
-                      <option key={bar.id} value={bar.id}>{bar.label}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </section>
-          )}
+                    {partyMembers.length > 0 && (
+                      <div>
+                        <label htmlFor={`${nameId}-party-link`} className="mb-1 block text-xs font-medium">
+                          Sync with connected player
+                        </label>
+                        <select
+                          id={`${nameId}-party-link`}
+                          value={linkedParticipantId}
+                          onChange={(event) => {
+                            const nextId = event.target.value;
+                            setLinkedParticipantId(nextId);
+                            const member = partyMembers.find((m) => m.participantId === nextId);
+                            if (member && !name.trim()) setName(member.characterName);
+                          }}
+                          className={`${fieldClass} h-9`}
+                        >
+                          <option value="">None (manual token)</option>
+                          {partyMembers.map((member) => (
+                            <option key={member.participantId} value={member.participantId}>
+                              {member.characterName}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[11px] text-theme-muted">Live-syncs this player&apos;s mapped HP bar, stats, portrait, and conditions.</p>
+                      </div>
+                    )}
+
+                    {initiativeNames.length > 0 && (
+                      <div>
+                        <label htmlFor={`${nameId}-init-link`} className="mb-1 block text-xs font-medium">
+                          Initiative turn highlight
+                        </label>
+                        <select
+                          id={`${nameId}-init-link`}
+                          value={linkedInitiativeName}
+                          onChange={(event) => setLinkedInitiativeName(event.target.value)}
+                          className={`${fieldClass} h-9`}
+                        >
+                          <option value="">Auto-match by token name</option>
+                          {initiativeNames.map((entryName) => (
+                            <option key={entryName} value={entryName}>{entryName}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {healthBars.length > 0 && !linkedParticipantId && (
+                      <div>
+                        <label htmlFor={`${nameId}-hp-link`} className="mb-1 block text-xs font-medium">
+                          Sync bar with Health Bar widget
+                        </label>
+                        <select
+                          id={`${nameId}-hp-link`}
+                          value={linkedHealthWidgetId}
+                          onChange={(event) => setLinkedHealthWidgetId(event.target.value)}
+                          className={`${fieldClass} h-9`}
+                        >
+                          <option value="">None</option>
+                          {healthBars.map((bar) => (
+                            <option key={bar.id} value={bar.id}>{bar.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           <section className="space-y-3" aria-label="Token attributes">
             <div>
@@ -512,30 +563,44 @@ export function GridMapTokenDialog({
               </div>
             </div>
 
-            <div>
-              <h4 className={sectionTitleClass}>Conditions</h4>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {CONDITION_PRESETS.map((condition) => {
-                  const active = activeConditions.has(condition.name.toLowerCase());
-                  return (
-                    <button
-                      key={condition.name}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => toggleCondition(condition)}
-                      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${active ? 'text-white' : 'border-theme-border bg-theme-background text-theme-ink hover:bg-theme-paper'}`}
-                      style={active ? { backgroundColor: condition.color, borderColor: condition.color } : undefined}
-                    >
-                      {active ? <CheckIcon className="h-3 w-3" /> : <span className="h-2 w-2 rounded-full" style={{ backgroundColor: condition.color }} />}
-                      {condition.name}
-                    </button>
-                  );
-                })}
-                <button type="button" onClick={() => setAttributes((current) => [...current, createAttribute({ kind: 'condition', name: '', color: CUSTOM_CONDITION_COLOR })])} className="flex items-center gap-1 rounded-full border border-dashed border-theme-border px-2.5 py-1 text-xs font-medium text-theme-muted hover:border-theme-accent hover:text-theme-ink">
-                  <PlusIcon className="h-3 w-3" />
-                  Custom
-                </button>
-              </div>
+            <div className="rounded-theme border border-theme-border/70 bg-theme-background/40 px-2.5 py-2">
+              <button
+                type="button"
+                aria-expanded={conditionsOpen}
+                onClick={() => setConditionsOpen((open) => !open)}
+                className="flex w-full items-center justify-between text-left"
+              >
+                <span className={sectionTitleClass}>
+                  Conditions{activeConditions.size > 0 ? ` (${activeConditions.size} active)` : ''}
+                </span>
+                {conditionsOpen
+                  ? <ChevronDown className="h-3.5 w-3.5 text-theme-muted" />
+                  : <ChevronRight className="h-3.5 w-3.5 text-theme-muted" />}
+              </button>
+              {conditionsOpen && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {CONDITION_PRESETS.map((condition) => {
+                    const active = activeConditions.has(condition.name.toLowerCase());
+                    return (
+                      <button
+                        key={condition.name}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleCondition(condition)}
+                        className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${active ? 'text-white' : 'border-theme-border bg-theme-background text-theme-ink hover:bg-theme-paper'}`}
+                        style={active ? { backgroundColor: condition.color, borderColor: condition.color } : undefined}
+                      >
+                        {active ? <CheckIcon className="h-3 w-3" /> : <span className="h-2 w-2 rounded-full" style={{ backgroundColor: condition.color }} />}
+                        {condition.name}
+                      </button>
+                    );
+                  })}
+                  <button type="button" onClick={() => setAttributes((current) => [...current, createAttribute({ kind: 'condition', name: '', color: CUSTOM_CONDITION_COLOR })])} className="flex items-center gap-1 rounded-full border border-dashed border-theme-border px-2.5 py-1 text-xs font-medium text-theme-muted hover:border-theme-accent hover:text-theme-ink">
+                    <PlusIcon className="h-3 w-3" />
+                    Custom
+                  </button>
+                </div>
+              )}
             </div>
 
             {attributes.length > 0 ? (

@@ -3,7 +3,7 @@ import { BookOpen, CloudFog, Crosshair, DoorClosed, DoorOpen, Eye, EyeOff, Lock,
 import { InlineFormulaText } from '../InlineFormulaText';
 import { InlineDiceRichText } from '../InlineDiceRichText';
 import { v4 as uuidv4 } from 'uuid';
-import { GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapTokenSize, GridMapWall, InventoryItem, Widget } from '../../types';
+import { GridMapGridType, GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapTokenSize, GridMapWall, InventoryItem, Widget } from '../../types';
 import { useTouchCameraPinchCancellation } from '../../hooks/useTouchCamera';
 import { useStore } from '../../store/useStore';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -211,16 +211,16 @@ function getInnerTokenFontSize(context: CanvasRenderingContext2D, name: string, 
   return null;
 }
 
-function getTokenDiameterInCells(size: GridMapTokenSize = 'medium', gridType: 'square' | 'hex') {
+function getTokenDiameterInCells(size: GridMapTokenSize = 'medium', gridType: GridMapGridType) {
   if (size === 'tiny') return 0.5;
-  if (gridType === 'square') return Math.sqrt(SQUARE_TOKEN_CELLS[size]);
+  if (gridType !== 'hex') return Math.sqrt(SQUARE_TOKEN_CELLS[size]);
   if (size === 'large') return 2;
   if (size === 'huge') return 3;
   if (size === 'gargantuan') return 5;
   return 1;
 }
 
-function getTokenRadius(size: GridMapTokenSize | undefined, gridType: 'square' | 'hex', gridSize: number) {
+function getTokenRadius(size: GridMapTokenSize | undefined, gridType: GridMapGridType, gridSize: number) {
   const diameter = getTokenDiameterInCells(size, gridType);
   return Math.max(gridSize * 0.24, (diameter * 0.5 - 0.1) * gridSize);
 }
@@ -248,7 +248,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     gridMapCellDistance = 5,
     gridMapDistanceUnit = 'ft',
     gridMapShowGrid = true,
-    gridMapGridOpacity = 1,
+    gridMapGridOpacity = 0.3,
     gridMapGridLineWidth = 1,
     gridMapGridStyle = 'solid',
     gridMapMajorLineEvery = 5,
@@ -763,7 +763,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   const hexVerticalSpacing = hexRadius * 1.5;
 
   const getCellCenter = useCallback((cell: GridMapPoint): PixelPoint => {
-    if (gridMapGridType === 'square') {
+    if (gridMapGridType !== 'hex') {
       return {
         x: (cell.column + 0.5) * gridMapGridSize,
         y: (cell.row + 0.5) * gridMapGridSize,
@@ -809,6 +809,13 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   }, [gridMapGridSize, gridMapGridType, hexRadius]);
 
   const snapTokenAnchor = useCallback((point: PixelPoint, size: GridMapTokenSize = 'medium'): GridMapPoint => {
+    if (gridMapGridType === 'free') {
+      const offset = size === 'tiny' || size === 'medium' ? 0.5 : getTokenDiameterInCells(size, 'free') / 2;
+      return {
+        column: Math.max(0, Math.round((point.x / gridMapGridSize - offset) * 1000) / 1000),
+        row: Math.max(0, Math.round((point.y / gridMapGridSize - offset) * 1000) / 1000),
+      };
+    }
     if (gridMapGridType === 'hex' || size === 'tiny' || size === 'medium') return snapToCell(point);
     const diameter = getTokenDiameterInCells(size, gridMapGridType);
     return {
@@ -860,6 +867,12 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   }, [getCellCenter, gridMapGridSize, hexRadius, snapToCell]);
 
   const snapToIntersection = useCallback((point: { x: number; y: number }): GridMapPoint => {
+    if (gridMapGridType === 'free') {
+      return {
+        column: Math.max(0, Math.round((point.x / gridMapGridSize) * 100) / 100),
+        row: Math.max(0, Math.round((point.y / gridMapGridSize) * 100) / 100),
+      };
+    }
     if (gridMapGridType === 'hex') return snapToHexAnchor(point, false, false);
     return {
       column: Math.max(0, Math.round(point.x / gridMapGridSize)),
@@ -868,6 +881,12 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   }, [gridMapGridSize, gridMapGridType, snapToHexAnchor]);
 
   const snapToMeasurementAnchor = useCallback((point: { x: number; y: number }): GridMapPoint => {
+    if (gridMapGridType === 'free') {
+      return {
+        column: Math.max(0, Math.round((point.x / gridMapGridSize) * 100) / 100),
+        row: Math.max(0, Math.round((point.y / gridMapGridSize) * 100) / 100),
+      };
+    }
     if (gridMapGridType === 'hex') return snapToHexAnchor(point, true, true);
     return {
       column: Math.max(0, Math.round((point.x / gridMapGridSize) * 2) / 2),
@@ -1591,11 +1610,12 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
 
   const handleCanvasKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
     if (!canInteract || isGuestSpectator || selectedTokenIds.length === 0) return;
+    const step = gridMapGridType === 'free' ? 0.25 : 1;
     const movement: Record<string, [number, number]> = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
     };
     if (movement[event.key]) {
       event.preventDefault();
@@ -1678,7 +1698,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
           context.stroke();
         }
       }
-    } else if (gridMapShowGrid) {
+    } else if (gridMapShowGrid && gridMapGridType === 'square') {
       const startColumn = Math.max(0, Math.floor(worldLeft / gridMapGridSize));
       const startRow = Math.max(0, Math.floor(worldTop / gridMapGridSize));
       const endColumn = Math.ceil(worldRight / gridMapGridSize) + 1;
@@ -2464,103 +2484,83 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
                     ...(enabling ? { gridMapPlayerExplored: seeded } : {}),
                   });
                 }}
-                className={`rounded-button border px-2 py-0.5 font-semibold ${gridMapFogEnabled ? 'border-theme-accent bg-theme-accent text-theme-paper' : 'border-theme-border bg-theme-background text-theme-ink'}`}
+                className={`rounded-button border px-2 py-0.5 font-semibold ${gridMapFogEnabled ? 'border-theme-accent bg-theme-accent text-theme-paper' : 'border-theme-accent bg-theme-accent text-theme-paper hover:bg-theme-accent-hover'}`}
               >
-                {gridMapFogEnabled ? 'Fog: On' : 'Fog: Off'}
+                {gridMapFogEnabled ? 'Fog: On' : 'Enable Fog of War'}
               </button>
-              <button
-                type="button"
-                onClick={() => updateWidgetData(widget.id, { gridMapDynamicVision: !gridMapDynamicVision })}
-                title="Automatically reveal fog around tokens based on walls and vision range"
-                className={`rounded-button border px-2 py-0.5 font-semibold ${gridMapDynamicVision ? 'border-theme-accent bg-theme-accent/20 text-theme-ink' : 'border-theme-border bg-theme-background text-theme-muted'}`}
-              >
-                {gridMapDynamicVision ? 'Vision: Auto' : 'Vision: Manual'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setFogAction('reveal')}
-                className={`rounded-button border px-2 py-0.5 font-semibold ${fogAction === 'reveal' ? 'border-green-600 bg-green-600 text-white' : 'border-theme-border bg-theme-background text-theme-ink'}`}
-              >
-                Reveal
-              </button>
-              <button
-                type="button"
-                onClick={() => setFogAction('hide')}
-                className={`rounded-button border px-2 py-0.5 font-semibold ${fogAction === 'hide' ? 'border-amber-600 bg-amber-600 text-white' : 'border-theme-border bg-theme-background text-theme-ink'}`}
-              >
-                Hide
-              </button>
-              <button
-                type="button"
-                onClick={() => setFogShape(fogShape === 'box' ? 'brush' : 'box')}
-                className="rounded-button border border-theme-border bg-theme-background px-2 py-0.5 font-semibold text-theme-ink"
-              >
-                {fogShape === 'box' ? 'Box' : `Brush (${fogBrushRadius * 2 + 1}×${fogBrushRadius * 2 + 1})`}
-              </button>
-              {fogShape === 'brush' && (
-                <button
-                  type="button"
-                  onClick={() => setFogBrushRadius((r) => (r + 1) % 3)}
-                  className="rounded-button border border-theme-border bg-theme-background px-1.5 py-0.5 text-theme-ink"
-                  title="Cycle brush size"
-                >
-                  Size
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  const nextExplored = {};
-                  setFogCells([]);
-                  setPlayerExplored(nextExplored);
-                  updateWidgetData(widget.id, {
-                    gridMapFogEnabled: true,
-                    gridMapFogDefaultHidden: true,
-                    gridMapFogCells: [],
-                    gridMapPlayerExplored: nextExplored,
-                  });
-                }}
-                className="rounded-button border border-theme-border px-2 py-0.5 text-theme-ink hover:bg-theme-background"
-              >
-                Reset Fog
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFogCells([]);
-                  updateWidgetData(widget.id, { gridMapFogEnabled: true, gridMapFogDefaultHidden: false, gridMapFogCells: [] });
-                }}
-                className="rounded-button border border-theme-border px-2 py-0.5 text-theme-ink hover:bg-theme-background"
-              >
-                Reveal All
-              </button>
-              {isGmOrSolo && (
-                <label className="flex items-center gap-1 text-[11px] text-theme-muted">
-                  <Eye className="h-3 w-3 shrink-0" />
-                  <select
-                    aria-label="Inspect fog as player"
-                    value={gmInspectView}
-                    onChange={(event) => setGmInspectView(event.target.value)}
-                    className="max-w-[140px] rounded-button border border-theme-border bg-theme-background px-1.5 py-0.5 text-[11px] font-semibold text-theme-ink"
+              {!gridMapFogEnabled ? (
+                <span className="px-1 text-theme-muted">Hides unexplored areas &amp; reveals line of sight around tokens</span>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateWidgetData(widget.id, { gridMapDynamicVision: !gridMapDynamicVision })}
+                    title="Automatically reveal fog around tokens based on walls and vision range"
+                    className={`rounded-button border px-2 py-0.5 font-semibold ${gridMapDynamicVision ? 'border-theme-accent bg-theme-accent/20 text-theme-ink' : 'border-theme-border bg-theme-background text-theme-muted'}`}
                   >
-                    <option value="gm">GM Overview</option>
-                    <option value="none">Player (No token)</option>
-                    {inspectViewOptions.some((o) => o.group === 'Players') && (
-                      <optgroup label="Players">
-                        {inspectViewOptions.filter((o) => o.group === 'Players').map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {inspectViewOptions.some((o) => o.group === 'Tokens') && (
-                      <optgroup label="Tokens">
-                        {inspectViewOptions.filter((o) => o.group === 'Tokens').map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                </label>
+                    {gridMapDynamicVision ? 'Vision: Auto' : 'Vision: Manual'}
+                  </button>
+                  <span className="mx-0.5 h-4 w-px bg-theme-border/60" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => setFogAction('reveal')}
+                    className={`rounded-button border px-2 py-0.5 font-semibold ${fogAction === 'reveal' ? 'border-green-600 bg-green-600 text-white' : 'border-theme-border bg-theme-background text-theme-ink'}`}
+                  >
+                    Reveal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFogAction('hide')}
+                    className={`rounded-button border px-2 py-0.5 font-semibold ${fogAction === 'hide' ? 'border-amber-600 bg-amber-600 text-white' : 'border-theme-border bg-theme-background text-theme-ink'}`}
+                  >
+                    Hide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFogShape(fogShape === 'box' ? 'brush' : 'box')}
+                    className="rounded-button border border-theme-border bg-theme-background px-2 py-0.5 font-semibold text-theme-ink"
+                  >
+                    {fogShape === 'box' ? 'Box' : `Brush (${fogBrushRadius * 2 + 1}×${fogBrushRadius * 2 + 1})`}
+                  </button>
+                  {fogShape === 'brush' && (
+                    <button
+                      type="button"
+                      onClick={() => setFogBrushRadius((r) => (r + 1) % 3)}
+                      className="rounded-button border border-theme-border bg-theme-background px-1.5 py-0.5 text-theme-ink"
+                      title="Cycle brush size"
+                    >
+                      Size
+                    </button>
+                  )}
+                  <span className="mx-0.5 h-4 w-px bg-theme-border/60" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextExplored = {};
+                      setFogCells([]);
+                      setPlayerExplored(nextExplored);
+                      updateWidgetData(widget.id, {
+                        gridMapFogEnabled: true,
+                        gridMapFogDefaultHidden: true,
+                        gridMapFogCells: [],
+                        gridMapPlayerExplored: nextExplored,
+                      });
+                    }}
+                    className="rounded-button border border-theme-border px-2 py-0.5 text-theme-ink hover:bg-theme-background"
+                  >
+                    Reset Fog
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFogCells([]);
+                      updateWidgetData(widget.id, { gridMapFogEnabled: true, gridMapFogDefaultHidden: false, gridMapFogCells: [] });
+                    }}
+                    className="rounded-button border border-theme-border px-2 py-0.5 text-theme-ink hover:bg-theme-background"
+                  >
+                    Reveal All
+                  </button>
+                </>
               )}
             </div>
           )}

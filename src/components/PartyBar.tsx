@@ -39,8 +39,10 @@ export default function PartyBar() {
 
   const [expanded, setExpanded] = useState(true);
   const [dockSide, setDockSide] = useState<'left' | 'right'>('left');
+  const [tipsOpen, setTipsOpen] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const statSlots = useSessionStore((state) => state.statSlots);
+  const inviteLink = useSessionStore((state) => state.link);
 
   // Auto-collapse while placing a player token so the entire Grid Map (including bottom-left rooms) is unobstructed.
   useEffect(() => {
@@ -465,12 +467,39 @@ export default function PartyBar() {
               </ul>
               {role === 'host' && partyMembers.length === 0 && (
                 <div className="rounded-button border border-dashed border-theme-border bg-theme-background/50 p-2 text-[11px] leading-snug text-theme-muted">
-                  <p className="font-semibold text-theme-ink">Waiting for players…</p>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                    <li>Share the invite link from <button type="button" onClick={openDialog} className="underline hover:text-theme-ink">Session Settings</button> — players bring their own sheets and auto-sync portrait, stats, conditions &amp; initiative.</li>
-                    <li>Use the eye icon in the Sheet Switcher to hide GM-only sheets.</li>
-                    <li>Once joined, use each player&apos;s card to inspect their sheet, drop a live token on the map, or add them to Initiative.</li>
-                  </ul>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-theme-ink">Waiting for players…</span>
+                    {inviteLink && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(inviteLink).then(
+                            () => flashNotice('Invite link copied!'),
+                            () => openDialog(),
+                          );
+                        }}
+                        className="rounded-button border border-theme-border bg-theme-paper px-1.5 py-0.5 text-[10px] font-semibold text-theme-ink hover:border-theme-accent hover:text-theme-accent"
+                      >
+                        Copy invite
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={tipsOpen}
+                    onClick={() => setTipsOpen((open) => !open)}
+                    className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-theme-muted hover:text-theme-ink"
+                  >
+                    <span>{tipsOpen ? 'Hide GM tips' : 'GM tips'}</span>
+                    {tipsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                  {tipsOpen && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      <li>Players bring their own sheets and auto-sync portrait, stats, conditions &amp; initiative.</li>
+                      <li>Use the eye icon in the Sheet Switcher to hide GM-only sheets.</li>
+                      <li>Once joined, use each player&apos;s card to inspect their sheet, drop a live token on the map, or add them to Initiative.</li>
+                    </ul>
+                  )}
                 </div>
               )}
             </>

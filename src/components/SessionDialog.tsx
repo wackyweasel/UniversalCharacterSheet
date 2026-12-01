@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Eye, LoaderCircle, Lock, LogIn, Plus, RefreshCw, Shield, Trash2, Unlock, UserX, Users } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Eye, LoaderCircle, Lock, LogIn, Plus, RefreshCw, Shield, SlidersHorizontal, Trash2, Unlock, UserX, Users } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { useStore } from '../store/useStore';
 import { readLastPlayerCharacterId, readPlayerTablePrefs, useSessionStore } from '../store/useSessionStore';
@@ -411,6 +411,30 @@ function PlayerStatMappingSection() {
     ? `${autoInitPreview.label} (${autoInitPreview.bonus >= 0 ? `+${autoInitPreview.bonus}` : autoInitPreview.bonus})`
     : 'None found (+0)';
 
+  const optionByKey = useMemo(() => new Map(options.map((opt) => [opt.key, opt])), [options]);
+  const matchedStatSummary = useMemo(() => {
+    const parts: string[] = [];
+    for (const slot of statSlots) {
+      const key = serializeStatSource(playerStatMapping[slot.id] ?? { kind: 'none' });
+      const matched = optionByKey.get(key);
+      if (matched) parts.push(`${slot.name}: ${matched.preview}`);
+    }
+    if (autoInitPreview && (!playerAutoFieldOverrides.initiative || playerAutoFieldOverrides.initiative.kind === 'auto')) {
+      parts.push(`Init ${autoInitPreview.bonus >= 0 ? `+${autoInitPreview.bonus}` : autoInitPreview.bonus}`);
+    }
+    return parts;
+  }, [autoInitPreview, optionByKey, playerAutoFieldOverrides.initiative, playerStatMapping, statSlots]);
+
+  const hasAutoOverrides = Boolean(
+    (playerAutoFieldOverrides.portrait && playerAutoFieldOverrides.portrait.kind !== 'auto')
+    || (playerAutoFieldOverrides.conditions && playerAutoFieldOverrides.conditions.kind !== 'auto')
+    || (playerAutoFieldOverrides.initiative && playerAutoFieldOverrides.initiative.kind !== 'auto'),
+  );
+  const [customizeStatsOpen, setCustomizeStatsOpen] = useState(
+    () => Boolean(selectedCharacter && statSlots.length > 0 && matchedStatSummary.length === 0),
+  );
+  const [autoFieldsOpen, setAutoFieldsOpen] = useState(() => hasAutoOverrides);
+
   return (
     <div className="mt-4 space-y-3 rounded-theme border border-theme-border bg-theme-background/50 p-3">
       <label className="block font-body text-xs font-bold uppercase tracking-wider text-theme-muted">
@@ -429,161 +453,197 @@ function PlayerStatMappingSection() {
 
       {selectedCharacter && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-body text-[11px] font-bold uppercase tracking-wider text-theme-muted">
-              {statSlots.length > 0 ? 'Map your stats to Party Bar' : 'Party Sync'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setPlayerStatMapping(autoMapPartyStats(selectedCharacter, statSlots));
-                setPlayerAutoFieldOverrides({});
-              }}
-              className="flex items-center gap-1 rounded-button border border-theme-border bg-theme-paper px-2 py-0.5 text-[11px] font-semibold text-theme-ink hover:bg-theme-accent/10"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Auto-match all
-            </button>
-          </div>
+          <button
+            type="button"
+            aria-expanded={customizeStatsOpen}
+            onClick={() => setCustomizeStatsOpen((open) => !open)}
+            className="flex w-full items-center gap-2 rounded-button border border-theme-border bg-theme-paper px-2.5 py-1.5 text-left text-xs transition-colors hover:border-theme-accent"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-theme-accent" />
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-theme-ink">Customize synced stats</span>
+              <p className="truncate text-[11px] text-theme-muted">
+                {matchedStatSummary.length > 0
+                  ? matchedStatSummary.join(' · ')
+                  : 'No stats matched yet — click to map'}
+              </p>
+            </div>
+            {customizeStatsOpen
+              ? <ChevronDown className="h-4 w-4 shrink-0 text-theme-muted" />
+              : <ChevronRight className="h-4 w-4 shrink-0 text-theme-muted" />}
+          </button>
 
-          {statSlots.map((slot) => {
-            const currentKey = serializeStatSource(playerStatMapping[slot.id] ?? { kind: 'none' });
-            return (
-              <label key={slot.id} className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
-                <span className="truncate font-semibold text-theme-ink">
-                  {slot.name}
-                  <span className="ml-1 text-[10px] font-normal text-theme-muted">({slot.kind})</span>
+          {customizeStatsOpen && (
+            <div className="space-y-2 rounded-button border border-theme-border/70 bg-theme-paper/60 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-[11px] font-bold uppercase tracking-wider text-theme-muted">
+                  {statSlots.length > 0 ? 'Map stats to Party Bar' : 'Party Sync'}
                 </span>
-                <select
-                  value={currentKey}
-                  onChange={(event) => {
-                    setPlayerStatMapping({
-                      ...playerStatMapping,
-                      [slot.id]: parseStatSource(event.target.value),
-                    });
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerStatMapping(autoMapPartyStats(selectedCharacter, statSlots));
+                    setPlayerAutoFieldOverrides({});
                   }}
-                  className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
+                  className="flex items-center gap-1 rounded-button border border-theme-border bg-theme-paper px-2 py-0.5 text-[11px] font-semibold text-theme-ink hover:bg-theme-accent/10"
                 >
-                  <option value="none">— Hide / Not mapped —</option>
-                  {barsGroup.length > 0 && (
-                    <optgroup label="Bars & Pools">
-                      {barsGroup.map((opt) => (
-                        <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {fieldsGroup.length > 0 && (
-                    <optgroup label="Stats & Fields">
-                      {fieldsGroup.map((opt) => (
-                        <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {labelsGroup.length > 0 && (
-                    <optgroup label="Labels">
-                      {labelsGroup.map((opt) => (
-                        <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
-            );
-          })}
+                  <RefreshCw className="h-3 w-3" />
+                  Auto-match all
+                </button>
+              </div>
 
-          <div className="space-y-2 border-t border-theme-border/60 pt-2">
-            <span className="block font-body text-[11px] font-bold uppercase tracking-wider text-theme-muted">
-              Auto-Detected Fields
-            </span>
+              {statSlots.map((slot) => {
+                const currentKey = serializeStatSource(playerStatMapping[slot.id] ?? { kind: 'none' });
+                return (
+                  <label key={slot.id} className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
+                    <span className="truncate font-semibold text-theme-ink">
+                      {slot.name}
+                      <span className="ml-1 text-[10px] font-normal text-theme-muted">({slot.kind})</span>
+                    </span>
+                    <select
+                      value={currentKey}
+                      onChange={(event) => {
+                        setPlayerStatMapping({
+                          ...playerStatMapping,
+                          [slot.id]: parseStatSource(event.target.value),
+                        });
+                      }}
+                      className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
+                    >
+                      <option value="none">— Hide / Not mapped —</option>
+                      {barsGroup.length > 0 && (
+                        <optgroup label="Bars & Pools">
+                          {barsGroup.map((opt) => (
+                            <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {fieldsGroup.length > 0 && (
+                        <optgroup label="Stats & Fields">
+                          {fieldsGroup.map((opt) => (
+                            <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {labelsGroup.length > 0 && (
+                        <optgroup label="Labels">
+                          {labelsGroup.map((opt) => (
+                            <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </label>
+                );
+              })}
 
-            <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
-              <span className="truncate font-semibold text-theme-ink">Portrait</span>
-              <select
-                aria-label="Portrait source"
-                value={portraitValue}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  const next: PartyPortraitSource = val === 'auto'
-                    ? { kind: 'auto' }
-                    : val === 'none'
-                      ? { kind: 'none' }
-                      : { kind: 'imageWidget', widgetId: val.slice(7) };
-                  setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, portrait: next });
-                }}
-                className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
-              >
-                <option value="auto">Auto ({autoPortraitHint})</option>
-                <option value="none">— Hide portrait —</option>
-                {portraitChoices.map((choice) => (
-                  <option key={choice.widgetId} value={`widget:${choice.widgetId}`}>{choice.label}</option>
-                ))}
-              </select>
-            </label>
+              <div className="border-t border-theme-border/60 pt-2">
+                <button
+                  type="button"
+                  aria-expanded={autoFieldsOpen}
+                  onClick={() => setAutoFieldsOpen((open) => !open)}
+                  className="flex w-full items-center justify-between text-left text-[11px] font-bold uppercase tracking-wider text-theme-muted hover:text-theme-ink"
+                >
+                  <span>Auto-Detected Fields (Portrait, Conditions, Init)</span>
+                  {autoFieldsOpen
+                    ? <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                    : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                </button>
 
-            <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
-              <span className="truncate font-semibold text-theme-ink">Conditions</span>
-              <select
-                aria-label="Conditions source"
-                value={conditionsValue}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  const next: PartyConditionsSource = val === 'auto'
-                    ? { kind: 'auto' }
-                    : val === 'none'
-                      ? { kind: 'none' }
-                      : { kind: 'widget', widgetId: val.slice(7) };
-                  setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, conditions: next });
-                }}
-                className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
-              >
-                <option value="auto">Auto ({autoConditionsHint})</option>
-                <option value="none">— Hide conditions —</option>
-                {conditionChoices.map((choice) => (
-                  <option key={choice.widgetId} value={`widget:${choice.widgetId}`}>
-                    {choice.label}{choice.detail ? ` (${choice.detail})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+                {autoFieldsOpen && (
+                  <div className="mt-2 space-y-2">
+                    <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
+                      <span className="truncate font-semibold text-theme-ink">Portrait</span>
+                      <select
+                        aria-label="Portrait source"
+                        value={portraitValue}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          const next: PartyPortraitSource = val === 'auto'
+                            ? { kind: 'auto' }
+                            : val === 'none'
+                              ? { kind: 'none' }
+                              : { kind: 'imageWidget', widgetId: val.slice(7) };
+                          setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, portrait: next });
+                        }}
+                        className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
+                      >
+                        <option value="auto">Auto ({autoPortraitHint})</option>
+                        <option value="none">— Hide portrait —</option>
+                        {portraitChoices.map((choice) => (
+                          <option key={choice.widgetId} value={`widget:${choice.widgetId}`}>{choice.label}</option>
+                        ))}
+                      </select>
+                    </label>
 
-            <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
-              <span className="truncate font-semibold text-theme-ink">Initiative</span>
-              <select
-                aria-label="Initiative bonus source"
-                value={initiativeValue}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  const next: PartyInitiativeSource = val === 'auto' ? { kind: 'auto' } : parseStatSource(val);
-                  setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, initiative: next });
-                }}
-                className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
-              >
-                <option value="auto">Auto ({autoInitHint})</option>
-                <option value="none">— None (+0) —</option>
-                {fieldsGroup.length > 0 && (
-                  <optgroup label="Stats & Fields">
-                    {fieldsGroup.map((opt) => (
-                      <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                    ))}
-                  </optgroup>
+                    <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
+                      <span className="truncate font-semibold text-theme-ink">Conditions</span>
+                      <select
+                        aria-label="Conditions source"
+                        value={conditionsValue}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          const next: PartyConditionsSource = val === 'auto'
+                            ? { kind: 'auto' }
+                            : val === 'none'
+                              ? { kind: 'none' }
+                              : { kind: 'widget', widgetId: val.slice(7) };
+                          setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, conditions: next });
+                        }}
+                        className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
+                      >
+                        <option value="auto">Auto ({autoConditionsHint})</option>
+                        <option value="none">— Hide conditions —</option>
+                        {conditionChoices.map((choice) => (
+                          <option key={choice.widgetId} value={`widget:${choice.widgetId}`}>
+                            {choice.label}{choice.detail ? ` (${choice.detail})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="grid grid-cols-[minmax(0,96px)_1fr] items-center gap-2 text-xs">
+                      <span className="truncate font-semibold text-theme-ink">Initiative</span>
+                      <select
+                        aria-label="Initiative bonus source"
+                        value={initiativeValue}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          const next: PartyInitiativeSource = val === 'auto' ? { kind: 'auto' } : parseStatSource(val);
+                          setPlayerAutoFieldOverrides({ ...playerAutoFieldOverrides, initiative: next });
+                        }}
+                        className="min-w-0 rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-xs text-theme-ink"
+                      >
+                        <option value="auto">Auto ({autoInitHint})</option>
+                        <option value="none">— None (+0) —</option>
+                        {fieldsGroup.length > 0 && (
+                          <optgroup label="Stats & Fields">
+                            {fieldsGroup.map((opt) => (
+                              <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {labelsGroup.length > 0 && (
+                          <optgroup label="Labels">
+                            {labelsGroup.map((opt) => (
+                              <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {barsGroup.length > 0 && (
+                          <optgroup label="Bars & Pools">
+                            {barsGroup.map((opt) => (
+                              <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </label>
+                  </div>
                 )}
-                {labelsGroup.length > 0 && (
-                  <optgroup label="Labels">
-                    {labelsGroup.map((opt) => (
-                      <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                    ))}
-                  </optgroup>
-                )}
-                {barsGroup.length > 0 && (
-                  <optgroup label="Bars & Pools">
-                    {barsGroup.map((opt) => (
-                      <option key={opt.key} value={opt.key}>{opt.label} ({opt.preview})</option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-          </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -639,6 +699,8 @@ export default function SessionDialog() {
   const [manualJoinCode, setManualJoinCode] = useState('');
   const [hostModeDraft, setHostModeDraft] = useState<SessionMode>('table');
   const [slotsDraft, setSlotsDraft] = useState<PartyStatSlot[]>(() => activeCharacter?.tableStatSlots ?? DEFAULT_PARTY_STAT_SLOTS);
+  const [configureStartOpen, setConfigureStartOpen] = useState(false);
+  const [configureHostOpen, setConfigureHostOpen] = useState(false);
   const [joinCharId, setJoinCharId] = useState<string>('');
   const [joinShareSheet, setJoinShareSheet] = useState<boolean>(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -655,6 +717,8 @@ export default function SessionDialog() {
   useEffect(() => {
     if (!dialogOpen) {
       setNotice(null);
+      setConfigureStartOpen(false);
+      setConfigureHostOpen(false);
       return;
     }
     setSlotsDraft(activeCharacter?.tableStatSlots ?? DEFAULT_PARTY_STAT_SLOTS);
@@ -756,26 +820,51 @@ export default function SessionDialog() {
           />
         )}
 
-        <div className="mt-3 flex items-center justify-between rounded-button border border-theme-border bg-theme-background/50 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs">
-            {locked ? <Lock className="h-4 w-4 text-amber-500" /> : <Unlock className="h-4 w-4 text-theme-muted" />}
-            <div>
-              <p className="font-semibold text-theme-ink">{locked ? 'Session locked' : 'Open to joins'}</p>
-              <p className="text-[11px] text-theme-muted">{locked ? 'New players cannot join' : 'Anyone with the link can join'}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setLocked(!locked)}
-            className={`${secondaryButton} !py-1 !px-2.5 text-xs font-semibold`}
-          >
-            {locked ? 'Unlock' : 'Lock'}
-          </button>
-        </div>
-
         {detail && <p role="alert" className="mt-3 font-body text-sm text-amber-500">{detail}</p>}
         <HostParticipantManager />
-        {sessionMode === 'table' && <StatSlotsEditor slots={statSlots} onChange={setStatSlots} />}
+
+        <div className="mt-4">
+          <button
+            type="button"
+            aria-expanded={configureHostOpen}
+            onClick={() => setConfigureHostOpen((open) => !open)}
+            className="flex w-full items-center gap-2 rounded-button border border-theme-border bg-theme-background/50 px-3 py-2 text-left text-xs transition-colors hover:border-theme-accent"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-theme-accent" />
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-theme-ink">Configure session</span>
+              <p className="truncate text-[11px] text-theme-muted">
+                {locked ? 'Locked' : 'Open to joins'}
+                {sessionMode === 'table' && statSlots.length > 0 ? ` · Tracking ${statSlots.map((s) => s.name).join(', ')}` : ''}
+              </p>
+            </div>
+            {configureHostOpen
+              ? <ChevronDown className="h-4 w-4 shrink-0 text-theme-muted" />
+              : <ChevronRight className="h-4 w-4 shrink-0 text-theme-muted" />}
+          </button>
+
+          {configureHostOpen && (
+            <div className="mt-2 space-y-3">
+              <div className="flex items-center justify-between rounded-button border border-theme-border bg-theme-background/50 px-3 py-2">
+                <div className="flex items-center gap-2 text-xs">
+                  {locked ? <Lock className="h-4 w-4 text-amber-500" /> : <Unlock className="h-4 w-4 text-theme-muted" />}
+                  <div>
+                    <p className="font-semibold text-theme-ink">{locked ? 'Session locked' : 'Open to joins'}</p>
+                    <p className="text-[11px] text-theme-muted">{locked ? 'New players cannot join' : 'Anyone with the link can join'}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLocked(!locked)}
+                  className={`${secondaryButton} !py-1 !px-2.5 text-xs font-semibold`}
+                >
+                  {locked ? 'Unlock' : 'Lock'}
+                </button>
+              </div>
+              {sessionMode === 'table' && <StatSlotsEditor slots={statSlots} onChange={setStatSlots} />}
+            </div>
+          )}
+        </div>
 
         <div className="flex justify-end gap-2 mt-5">
           <button type="button" onClick={closeDialog} className={primaryButton}>Done</button>
@@ -992,7 +1081,30 @@ export default function SessionDialog() {
             )}
 
             <NameField label={hostModeDraft === 'table' ? 'GM display name' : 'Your name'} />
-            {hostModeDraft === 'table' && <StatSlotsEditor slots={slotsDraft} onChange={setSlotsDraft} />}
+            {hostModeDraft === 'table' && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  aria-expanded={configureStartOpen}
+                  onClick={() => setConfigureStartOpen((open) => !open)}
+                  className="flex w-full items-center gap-2 rounded-button border border-theme-border bg-theme-background/50 px-3 py-2 text-left text-xs transition-colors hover:border-theme-accent"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-theme-accent" />
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold text-theme-ink">Configure session</span>
+                    <p className="truncate text-[11px] text-theme-muted">
+                      {slotsDraft.length > 0
+                        ? `Tracked stats: ${slotsDraft.map((s) => s.name).join(', ')} · Auto-detects portrait & init`
+                        : 'No custom tracked stats · Auto-detects portrait & init'}
+                    </p>
+                  </div>
+                  {configureStartOpen
+                    ? <ChevronDown className="h-4 w-4 shrink-0 text-theme-muted" />
+                    : <ChevronRight className="h-4 w-4 shrink-0 text-theme-muted" />}
+                </button>
+                {configureStartOpen && <StatSlotsEditor slots={slotsDraft} onChange={setSlotsDraft} />}
+              </div>
+            )}
             {detail && <p role="alert" className="mt-3 font-body text-sm text-red-500">{detail}</p>}
 
             <div className="flex justify-end gap-2 mt-6">

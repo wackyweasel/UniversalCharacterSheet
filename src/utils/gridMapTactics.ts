@@ -1,4 +1,4 @@
-import type { Character, GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapWall } from '../types';
+import type { Character, GridMapGridType, GridMapPoint, GridMapTemplate, GridMapTemplateShape, GridMapToken, GridMapWall } from '../types';
 import { SQUARE_TOKEN_CELLS } from './gridMapTokens';
 
 export const DEFAULT_VISION_RADIUS = 6;
@@ -98,11 +98,13 @@ export function isTokenHiddenByFog(
   fogEnabled: boolean,
   defaultHidden: boolean,
   toggledCells: ReadonlySet<string>,
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
 ): boolean {
   if (!fogEnabled) return false;
   if (gridType === 'hex' || !token.size || token.size === 'tiny' || token.size === 'medium') {
-    return isCellFogged(token.column, token.row, fogEnabled, defaultHidden, toggledCells);
+    const col = gridType === 'free' ? Math.max(0, Math.floor(token.column + 0.5)) : token.column;
+    const row = gridType === 'free' ? Math.max(0, Math.floor(token.row + 0.5)) : token.row;
+    return isCellFogged(col, row, fogEnabled, defaultHidden, toggledCells);
   }
   const span = Math.max(1, Math.round(Math.sqrt(SQUARE_TOKEN_CELLS[token.size])));
   for (let r = 0; r < span; r += 1) {
@@ -115,8 +117,8 @@ export function isTokenHiddenByFog(
   return true;
 }
 
-function cellCenterInGridUnits(cell: GridMapPoint, gridType: 'square' | 'hex'): { x: number; y: number } {
-  if (gridType === 'square') {
+function cellCenterInGridUnits(cell: GridMapPoint, gridType: GridMapGridType): { x: number; y: number } {
+  if (gridType !== 'hex') {
     return { x: cell.column + 0.5, y: cell.row + 0.5 };
   }
   const hexRadius = 1 / Math.sqrt(3);
@@ -154,8 +156,9 @@ function normalizeAngle(angle: number): number {
 /** Computes all non-negative grid cells whose centers fall inside an AoE template. */
 export function getTemplateAffectedCells(
   template: Pick<GridMapTemplate, 'shape' | 'origin' | 'target' | 'lineWidthCells'>,
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
 ): GridMapPoint[] {
+  if (gridType === 'free') return [];
   const ox = template.origin.column;
   const oy = template.origin.row;
   const tx = template.target.column;
@@ -242,7 +245,7 @@ export function getTemplateDistanceLabel(
   template: Pick<GridMapTemplate, 'shape' | 'origin' | 'target' | 'lineWidthCells'>,
   cellDistance: number,
   distanceUnit: string,
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
 ): string {
   const unit = distanceUnit.trim() || 'ft';
   const step = Math.max(0.1, cellDistance);
@@ -252,7 +255,6 @@ export function getTemplateDistanceLabel(
     ? Math.max(Math.abs(dx), Math.abs(dy)) * step
     : Math.hypot(dx, dy) * step;
   const formatted = `${Math.round(raw * 10) / 10} ${unit}`;
-  const affectedCount = getTemplateAffectedCells(template, gridType).length;
   const kindWord = template.shape === 'circle'
     ? 'radius'
     : template.shape === 'cone'
@@ -260,6 +262,8 @@ export function getTemplateDistanceLabel(
       : template.shape === 'line'
         ? 'line'
         : 'cube';
+  if (gridType === 'free') return `${formatted} ${kindWord}`;
+  const affectedCount = getTemplateAffectedCells(template, gridType).length;
   return `${formatted} ${kindWord} · ${affectedCount} ${affectedCount === 1 ? 'cell' : 'cells'}`;
 }
 
@@ -604,21 +608,24 @@ export function insertDoorIntoWalls(
   return nextWalls;
 }
 
-function getTokenOccupiedCells(token: GridMapToken, gridType: 'square' | 'hex'): GridMapPoint[] {
+function getTokenOccupiedCells(token: GridMapToken, gridType: GridMapGridType): GridMapPoint[] {
   if (gridType === 'hex' || !token.size || token.size === 'tiny' || token.size === 'medium') {
+    if (gridType === 'free') {
+      return [{ column: Math.max(0, Math.floor(token.column + 0.5)), row: Math.max(0, Math.floor(token.row + 0.5)) }];
+    }
     return [{ column: Math.max(0, Math.floor(token.column)), row: Math.max(0, Math.floor(token.row)) }];
   }
   const span = Math.max(1, Math.round(Math.sqrt(SQUARE_TOKEN_CELLS[token.size])));
   const cells: GridMapPoint[] = [];
   for (let r = 0; r < span; r += 1) {
     for (let c = 0; c < span; c += 1) {
-      cells.push({ column: Math.max(0, Math.floor(token.column) + c), row: Math.max(0, Math.floor(token.row) + r) });
+      cells.push({ column: Math.max(0, Math.floor(token.column + c)), row: Math.max(0, Math.floor(token.row + r)) });
     }
   }
   return cells;
 }
 
-function getTokenEyePoint(token: GridMapToken, gridType: 'square' | 'hex'): Vec2 {
+function getTokenEyePoint(token: GridMapToken, gridType: GridMapGridType): Vec2 {
   if (gridType === 'hex' || !token.size || token.size === 'tiny' || token.size === 'medium') {
     return cellCenterInGridUnits(token, gridType);
   }
@@ -633,7 +640,7 @@ function getTokenEyePoint(token: GridMapToken, gridType: 'square' | 'hex'): Vec2
 export function computeTokenVisibleCells(
   token: GridMapToken,
   walls: readonly GridMapWall[],
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
   defaultVisionRadius = DEFAULT_VISION_RADIUS,
 ): Set<string> {
   const visible = new Set<string>();
@@ -714,7 +721,7 @@ export function computeViewerVision(
   tokens: readonly GridMapToken[],
   walls: readonly GridMapWall[],
   viewerKey: string | null,
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
   defaultVisionRadius = DEFAULT_VISION_RADIUS,
 ): ViewerVisionResult {
   const visibleCells = new Set<string>();
@@ -807,7 +814,7 @@ export function isTokenVisibleToViewer(
   token: GridMapToken,
   observerTokenIds: ReadonlySet<string>,
   options: FogVisibilityOptions,
-  gridType: 'square' | 'hex',
+  gridType: GridMapGridType,
 ): boolean {
   if (observerTokenIds.has(token.id)) return true;
   if (token.hidden) return false;

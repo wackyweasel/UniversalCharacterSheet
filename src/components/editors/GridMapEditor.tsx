@@ -81,7 +81,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
     gridMapCellDistance = 5,
     gridMapDistanceUnit = 'ft',
     gridMapShowGrid = true,
-    gridMapGridOpacity = 1,
+    gridMapGridOpacity = 0.3,
     gridMapGridLineWidth = 1,
     gridMapGridStyle = 'solid',
     gridMapMajorLineEvery = 5,
@@ -144,7 +144,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
           <div>
             <div className="mb-1 text-xs font-semibold uppercase text-theme-muted">Grid type</div>
             <div className="widget-editor__segmented-group" role="group" aria-label="Grid type">
-              {(['square', 'hex'] as const).map((gridType) => (
+              {(['square', 'hex', 'free'] as const).map((gridType) => (
                 <button
                   key={gridType}
                   type="button"
@@ -152,7 +152,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
                   onClick={() => updateData({ gridMapGridType: gridType })}
                   className={`widget-editor__segment capitalize ${gridMapGridType === gridType ? 'widget-editor__segment--selected' : ''}`}
                 >
-                  {gridType === 'hex' ? 'Hex' : 'Square'}
+                  {gridType === 'hex' ? 'Hex' : gridType === 'free' ? 'Free' : 'Square'}
                 </button>
               ))}
             </div>
@@ -160,7 +160,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
 
           <div>
             <label htmlFor={`grid-map-size-${widget.id}`} className="mb-1 block text-xs font-medium text-theme-ink">
-              Grid cell size
+              {gridMapGridType === 'free' ? 'Scale (px per unit)' : 'Grid cell size'}
             </label>
             <input
               id={`grid-map-size-${widget.id}`}
@@ -177,7 +177,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
 
           <div>
             <label htmlFor={`grid-map-cell-distance-${widget.id}`} className="mb-1 block text-xs font-medium text-theme-ink">
-              Distance per cell
+              {gridMapGridType === 'free' ? 'Distance per unit' : 'Distance per cell'}
             </label>
             <div className="grid grid-cols-[1fr_5rem] gap-2">
               <input
@@ -203,11 +203,16 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
                 className="w-full rounded-button border border-theme-border bg-theme-paper px-3 py-2 text-theme-ink focus:border-theme-accent focus:outline-none"
               />
             </div>
-            <p className="widget-editor__hint mt-2 text-[11px] leading-4 text-theme-muted">Measurements use straight-line grid distance.</p>
+            <p className="widget-editor__hint mt-2 text-[11px] leading-4 text-theme-muted">
+              {gridMapGridType === 'free'
+                ? 'Free mode: no grid lines — tokens, walls, and measurements move freely.'
+                : 'Measurements use straight-line grid distance.'}
+            </p>
           </div>
         </div>
       </CollapsibleSection>
 
+      {gridMapGridType !== 'free' && (
       <CollapsibleSection>
         <h3 id={`grid-map-lines-heading-${widget.id}`} className="widget-editor__section-title">Grid lines</h3>
         <div className="mt-3 space-y-3">
@@ -284,6 +289,7 @@ export function GridMapEditor({ widget, updateData }: EditorProps) {
           )}
         </div>
       </CollapsibleSection>
+      )}
 
       <CollapsibleSection>
         <h3 id={`grid-map-background-heading-${widget.id}`} className="widget-editor__section-title">Background</h3>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Character, GridMapTemplate, GridMapToken } from '../types';
+import type { Character, GridMapTemplate, GridMapToken, GridMapWall } from '../types';
 import {
   applyFogCells,
   buildCircleWalls,
@@ -254,5 +254,17 @@ describe('gridMapTactics', () => {
     );
     expect(replaced).toHaveLength(1);
     expect(replaced[0].kind).toBe('door');
+  });
+
+  it('supports free (gridless) mode for AoE labels and fractional token vision', () => {
+    const circle = { shape: 'circle' as const, origin: { column: 1.25, row: 2.5 }, target: { column: 4.25, row: 2.5 } };
+    expect(getTemplateAffectedCells(circle, 'free')).toEqual([]);
+    expect(getTemplateDistanceLabel(circle, 5, 'ft', 'free')).toBe('15 ft radius');
+
+    const observer: GridMapToken = { id: 'f1', name: 'Scout', color: '#2563eb', column: 1.35, row: 2.4, visionRadius: 4 };
+    const wall: GridMapWall = { id: 'w1', start: { column: 3.1, row: 0.5 }, end: { column: 3.1, row: 5.5 }, kind: 'wall' };
+    const visible = computeTokenVisibleCells(observer, [wall], 'free', 4);
+    expect(visible.has(fogCellKey(2, 2))).toBe(true);
+    expect(visible.has(fogCellKey(4, 2))).toBe(false);
   });
 });

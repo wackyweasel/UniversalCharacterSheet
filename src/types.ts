@@ -43,6 +43,8 @@ export type WidgetType =
   | 'DICE_POOL'
   | 'CALENDAR';
 
+export type GridMapGridType = 'square' | 'hex' | 'free';
+
 export interface GridMapPoint {
   column: number;
   row: number;
@@ -752,7 +754,7 @@ export interface WidgetData {
   // Grid Map
   gridMapTokens?: GridMapToken[];
   gridMapWalls?: GridMapWall[];
-  gridMapGridType?: 'square' | 'hex';
+  gridMapGridType?: GridMapGridType;
   gridMapGridSize?: number;
   gridMapGridColor?: string;
   gridMapWallColor?: string;
