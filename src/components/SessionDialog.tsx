@@ -1009,9 +1009,12 @@ export default function SessionDialog() {
                     : 'border-theme-border bg-theme-background/50 hover:bg-theme-accent/5'
                 }`}
               >
-                <div className="flex items-center gap-1.5 font-heading text-sm font-bold text-theme-ink">
+                <div className="flex flex-wrap items-center gap-1.5 font-heading text-sm font-bold text-theme-ink">
                   <Shield className="h-4 w-4 text-theme-accent" />
-                  Table / VTT
+                  <span>Table / VTT</span>
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-body text-[9px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-300">
+                    Experimental
+                  </span>
                 </div>
                 <p className="mt-1 text-[11px] leading-snug text-theme-muted">
                   GM shares map, initiative &amp; handouts; players bring their own characters.
@@ -1091,6 +1094,8 @@ export default function SessionDialog() {
     );
   }
 
+  const showTableExperimentalBadge = (role === 'host' || role === 'guest') && sessionMode === 'table';
+
   return (
     <>
       <div className="fixed inset-0 bg-black/50 z-[110] animate-fade-in" onClick={closeDialog} />
@@ -1103,7 +1108,14 @@ export default function SessionDialog() {
         <p className="font-body text-xs font-bold uppercase tracking-wider text-theme-muted flex items-center gap-1.5">
           <Users className="h-3.5 w-3.5" />Live Session
         </p>
-        <h2 id="session-dialog-title" className="font-heading font-bold text-xl mt-1">{title}</h2>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <h2 id="session-dialog-title" className="font-heading font-bold text-xl">{title}</h2>
+          {showTableExperimentalBadge && (
+            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-body text-[10px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-300">
+              Experimental
+            </span>
+          )}
+        </div>
         {body}
       </div>
     </>

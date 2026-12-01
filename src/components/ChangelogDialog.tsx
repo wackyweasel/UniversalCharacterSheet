@@ -39,7 +39,7 @@ const CHANGELOG_ENTRIES = [
   {
     version: '1.20.0',
     changes: [
-      'New: Table / VTT Mode for Live Sessions! Host a shared GM board while players join with their own characters.',
+      'New (Experimental): Table / VTT Mode for Live Sessions! Host a shared GM board while players join with their own characters.',
       'Auto-syncs portraits, HP, custom tracked stats, conditions, and initiative bonuses across the table — with one-click switching between your sheet and the Table Board.',
       'GM Controls & Privacy: GM-only hidden sheets, private token stats, Whisper to GM / GM Secret rolls, Spectator links, room locking, and live read-only sheet inspection.',
       'Per-player dynamic Fog of War with wall-aware line of sight, interactive Doors, rectangle & circle wall tools, AoE spell templates (Circle, Cone, Line, Cube).',
