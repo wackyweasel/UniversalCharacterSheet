@@ -97,6 +97,7 @@ describe('partyStats', () => {
     expect(snapshot.portrait).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(snapshot.stats).toEqual([
       { slotId: 'hp', name: 'HP', kind: 'bar', color: '#ef4444', value: 22, max: 30, temp: 5 },
+      { slotId: 'init', name: 'Init', kind: 'value', color: '#f59e0b', value: 3 },
       { slotId: 'ac', name: 'AC', kind: 'value', color: '#0ea5e9', value: 17 },
     ]);
     expect(snapshot.conditions).toEqual([{ name: 'Poisoned', color: '#f97316' }]);

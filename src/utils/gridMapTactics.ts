@@ -530,9 +530,21 @@ function roundCoord(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+function clipLinearInterval(a: number, b: number, lo: number, hi: number): [number, number] | null {
+  if (Math.abs(b) < 1e-9) {
+    return a >= lo && a <= hi ? [0, 1] : null;
+  }
+  const t1 = (lo - a) / b;
+  const t2 = (hi - a) / b;
+  const start = Math.max(0, Math.min(t1, t2));
+  const end = Math.min(1, Math.max(t1, t2));
+  return start < end ? [start, end] : null;
+}
+
 /**
- * Inserts a door into an existing wall list, removing any collinear wall portions covered
- * by the door and splitting partially covered walls into 1 or 2 remaining segments.
+ * Inserts a door into an existing wall list, removing any wall portions covered by the door
+ * (including gently curved/polygonal circle walls within a small perpendicular & angular margin)
+ * and splitting partially covered walls into 1 or 2 remaining segments connected cleanly to the door.
  */
 export function insertDoorIntoWalls(
   existingWalls: readonly GridMapWall[],
@@ -540,12 +552,31 @@ export function insertDoorIntoWalls(
   doorEnd: GridMapPoint,
   makeId: () => string,
 ): GridMapWall[] {
-  const doorLen = Math.hypot(doorEnd.column - doorStart.column, doorEnd.row - doorStart.row);
+  const doorDx = doorEnd.column - doorStart.column;
+  const doorDy = doorEnd.row - doorStart.row;
+  const doorLen = Math.hypot(doorDx, doorDy);
   if (doorLen < 0.05) return [...existingWalls];
 
+  // Unit tangent (dux, duy) and unit normal (nx, ny) of the door segment.
+  const dux = doorDx / doorLen;
+  const duy = doorDy / doorLen;
+  const nx = -duy;
+  const ny = dux;
+
   const nextWalls: GridMapWall[] = [];
-  const COLLINEAR_TOLERANCE = 0.05;
+  const PERP_MARGIN = 0.42;
+  const MIN_ALIGN_COS = 0.7; // ~45 deg max angle difference — includes circle arcs, excludes perpendicular corners.
   const MIN_SEGMENT_LEN = 0.05;
+
+  const snapToDoorEndpoint = (pt: GridMapPoint): GridMapPoint => {
+    if (Math.hypot(pt.column - doorStart.column, pt.row - doorStart.row) <= PERP_MARGIN + 0.05) {
+      return { column: roundCoord(doorStart.column), row: roundCoord(doorStart.row) };
+    }
+    if (Math.hypot(pt.column - doorEnd.column, pt.row - doorEnd.row) <= PERP_MARGIN + 0.05) {
+      return { column: roundCoord(doorEnd.column), row: roundCoord(doorEnd.row) };
+    }
+    return { column: roundCoord(pt.column), row: roundCoord(pt.row) };
+  };
 
   for (const wall of existingWalls) {
     const dx = wall.end.column - wall.start.column;
@@ -553,20 +584,35 @@ export function insertDoorIntoWalls(
     const len = Math.hypot(dx, dy);
     if (len < MIN_SEGMENT_LEN) continue;
 
-    const ux = dx / len;
-    const uy = dy / len;
-    const perpStart = Math.abs((doorStart.column - wall.start.column) * uy - (doorStart.row - wall.start.row) * ux);
-    const perpEnd = Math.abs((doorEnd.column - wall.start.column) * uy - (doorEnd.row - wall.start.row) * ux);
-
-    if (perpStart > COLLINEAR_TOLERANCE || perpEnd > COLLINEAR_TOLERANCE) {
+    const wux = dx / len;
+    const wuy = dy / len;
+    const absCos = Math.abs(wux * dux + wuy * duy);
+    if (absCos < MIN_ALIGN_COS) {
       nextWalls.push(wall);
       continue;
     }
 
-    const tA = ((doorStart.column - wall.start.column) * ux + (doorStart.row - wall.start.row) * uy) / len;
-    const tB = ((doorEnd.column - wall.start.column) * ux + (doorEnd.row - wall.start.row) * uy) / len;
-    const cutStart = Math.max(0, Math.min(tA, tB));
-    const cutEnd = Math.min(1, Math.max(tA, tB));
+    // Express wall W(t) = wall.start + t * (dx, dy) in the door's local (along, perp) coordinates.
+    const relStartX = wall.start.column - doorStart.column;
+    const relStartY = wall.start.row - doorStart.row;
+    const s0 = relStartX * dux + relStartY * duy;
+    const ds = dx * dux + dy * duy;
+    const p0 = relStartX * nx + relStartY * ny;
+    const dp = dx * nx + dy * ny;
+
+    const alongRange = clipLinearInterval(s0, ds, 0, doorLen);
+    if (!alongRange) {
+      nextWalls.push(wall);
+      continue;
+    }
+    const perpRange = clipLinearInterval(p0, dp, -PERP_MARGIN, PERP_MARGIN);
+    if (!perpRange) {
+      nextWalls.push(wall);
+      continue;
+    }
+
+    const cutStart = Math.max(alongRange[0], perpRange[0]);
+    const cutEnd = Math.min(alongRange[1], perpRange[1]);
 
     if ((cutEnd - cutStart) * len <= MIN_SEGMENT_LEN) {
       nextWalls.push(wall);
@@ -577,22 +623,24 @@ export function insertDoorIntoWalls(
     const hasAfter = (1 - cutEnd) * len > MIN_SEGMENT_LEN;
 
     if (hasBefore) {
+      const rawEnd: GridMapPoint = {
+        column: wall.start.column + dx * cutStart,
+        row: wall.start.row + dy * cutStart,
+      };
       nextWalls.push({
         ...wall,
-        end: {
-          column: roundCoord(wall.start.column + dx * cutStart),
-          row: roundCoord(wall.start.row + dy * cutStart),
-        },
+        end: snapToDoorEndpoint(rawEnd),
       });
     }
     if (hasAfter) {
+      const rawStart: GridMapPoint = {
+        column: wall.start.column + dx * cutEnd,
+        row: wall.start.row + dy * cutEnd,
+      };
       nextWalls.push({
         ...wall,
         id: hasBefore ? makeId() : wall.id,
-        start: {
-          column: roundCoord(wall.start.column + dx * cutEnd),
-          row: roundCoord(wall.start.row + dy * cutEnd),
-        },
+        start: snapToDoorEndpoint(rawStart),
       });
     }
   }

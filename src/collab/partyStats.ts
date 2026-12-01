@@ -16,6 +16,7 @@ export interface PartyStatSlot {
 
 export const DEFAULT_PARTY_STAT_SLOTS: PartyStatSlot[] = [
   { id: 'hp', name: 'HP', kind: 'bar', hint: 'hp', color: '#ef4444' },
+  { id: 'init', name: 'Init', kind: 'value', hint: 'init', color: '#f59e0b' },
   { id: 'ac', name: 'AC', kind: 'value', hint: 'ac', color: '#0ea5e9' },
 ];
 
@@ -38,7 +39,7 @@ export function getSemanticStatColor(name: string, kind: PartyStatKind): string 
   if (words.has('stamina') || words.has('endurance') || words.has('fatigue') || words.has('exhaustion') || words.has('supply') || words.has('fuel') || words.has('ammo')) {
     return '#16a34a';
   }
-  if (words.has('luck') || words.has('fate') || words.has('hero') || words.has('inspiration') || words.has('xp') || words.has('exp')) {
+  if (words.has('init') || words.has('initiative') || words.has('ini') || words.has('reflex') || words.has('luck') || words.has('fate') || words.has('hero') || words.has('inspiration') || words.has('xp') || words.has('exp')) {
     return '#f59e0b';
   }
   return kind === 'bar' ? '#ef4444' : '#3b82f6';

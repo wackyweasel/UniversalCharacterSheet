@@ -42,25 +42,6 @@ const primaryButton = 'px-4 py-2 rounded-button font-body text-sm font-bold bg-t
 const secondaryButton = 'px-3.5 py-2 rounded-button font-body text-sm border border-theme-border hover:bg-theme-accent/10';
 const inputClass = 'mt-1 w-full px-3 py-2 bg-theme-background border-[length:var(--border-width)] border-theme-border rounded-button text-theme-ink text-sm';
 
-const STAT_SLOT_PRESETS: Array<{ label: string; slots: PartyStatSlot[] }> = [
-  {
-    label: 'Fantasy (HP + AC)',
-    slots: DEFAULT_PARTY_STAT_SLOTS,
-  },
-  {
-    label: 'Horror (HP + Stress + Sanity)',
-    slots: [
-      { id: 'hp', name: 'HP', kind: 'bar', hint: 'hp', color: '#ef4444' },
-      { id: 'stress', name: 'Stress', kind: 'bar', hint: 'stress', color: '#8b5cf6' },
-      { id: 'sanity', name: 'Sanity', kind: 'value', hint: 'sanity', color: '#0ea5e9' },
-    ],
-  },
-  {
-    label: 'Minimal (HP only)',
-    slots: [{ id: 'hp', name: 'HP', kind: 'bar', hint: 'hp', color: '#ef4444' }],
-  },
-];
-
 function NameField({ autoFocus, label = 'Your name' }: { autoFocus?: boolean; label?: string }) {
   const displayName = useSessionStore((state) => state.displayName);
   const setDisplayName = useSessionStore((state) => state.setDisplayName);
@@ -166,23 +147,9 @@ function StatSlotsEditor({
   };
 
   return (
-    <div className="mt-4 rounded-theme border border-theme-border bg-theme-background/50 p-3">
-      <div className="space-y-1.5">
-        <p className="font-body text-xs font-bold uppercase tracking-wider text-theme-muted">Tracked Party Stats</p>
-        <div className="flex flex-wrap gap-1.5">
-          {STAT_SLOT_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => onChange(preset.slots)}
-              className="rounded-button border border-theme-border bg-theme-paper px-2 py-0.5 text-[11px] font-semibold text-theme-muted transition-colors hover:border-theme-accent hover:text-theme-ink"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="mt-1.5 text-[11px] text-theme-muted">
+    <div className="mt-2 rounded-theme border border-theme-border bg-theme-background/50 p-3">
+      <p className="font-body text-xs font-bold uppercase tracking-wider text-theme-muted">Tracked Party Stats</p>
+      <p className="mt-1 text-[11px] text-theme-muted">
         Players auto-match these from their own widgets or <code className="font-mono">@labels</code> — no sheet redesign required.
       </p>
 

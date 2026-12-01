@@ -256,6 +256,28 @@ describe('gridMapTactics', () => {
     expect(replaced[0].kind).toBe('door');
   });
 
+  it('carves a door into a circular wall polygon with margin so opening it reveals line of sight while closed keeps it sealed', () => {
+    let seq = 0;
+    const makeId = () => `c-${++seq}`;
+    const circle = buildCircleWalls({ column: 8, row: 8 }, { column: 11, row: 8 }, makeId);
+
+    // Draw a vertical door snapped to grid intersections along the left edge of the circle (col 5, row 7 -> 9).
+    const withDoor = insertDoorIntoWalls(circle, { column: 5, row: 7 }, { column: 5, row: 9 }, makeId);
+    const door = withDoor.find((w) => w.kind === 'door')!;
+    expect(door).toBeDefined();
+    // Circle chords along the doorway were removed/trimmed so total non-door walls decreased.
+    expect(withDoor.filter((w) => w.kind !== 'door').length).toBeLessThan(circle.length);
+
+    // Observer just outside the left edge of the circle looking into the center (8, 8).
+    const observer: GridMapToken = { id: 't1', name: 'Hero', color: '#2563eb', column: 3, row: 7, visionRadius: 6 };
+    // Closed door still seals the circle (no vision leak into center).
+    expect(computeTokenVisibleCells(observer, withDoor, 'square', 6).has(fogCellKey(7, 7))).toBe(false);
+
+    // Opening the door now gives clear line of sight straight into the circular room!
+    const opened = withDoor.map((w) => (w.id === door.id ? { ...w, isOpen: true } : w));
+    expect(computeTokenVisibleCells(observer, opened, 'square', 6).has(fogCellKey(7, 7))).toBe(true);
+  });
+
   it('supports free (gridless) mode for AoE labels and fractional token vision', () => {
     const circle = { shape: 'circle' as const, origin: { column: 1.25, row: 2.5 }, target: { column: 4.25, row: 2.5 } };
     expect(getTemplateAffectedCells(circle, 'free')).toEqual([]);
