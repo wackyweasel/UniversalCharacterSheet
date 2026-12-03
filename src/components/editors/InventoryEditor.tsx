@@ -45,7 +45,8 @@ export function InventoryEditor({
     () => getWidgetItemTemplates(inventoryDefaultFields, { compendium }, linkedSection?.id).slice(inventoryDefaultFields.length),
     [inventoryDefaultFields, compendium, linkedSection?.id],
   );
-  const isCompendium = widget.type === 'COMPENDIUM';
+  // Codex entries do not track weight.
+  const hasWeight = widget.type !== 'COMPENDIUM';
   const { noun } = getInventoryWidgetTerms(widget.type);
   const encumbrance = widget.data.inventoryEncumbrance || DEFAULT_INVENTORY_ENCUMBRANCE;
   const {
@@ -288,7 +289,7 @@ export function InventoryEditor({
         )}
       </CollapsibleSection>}
 
-      {!isCompendium && <CollapsibleSection>
+      {hasWeight && <CollapsibleSection>
         <div className="widget-editor__section-heading">
           <h3 id={`inventory-weight-title-${widget.id}`} className="widget-editor__section-title">Weight &amp; encumbrance</h3>
         </div>

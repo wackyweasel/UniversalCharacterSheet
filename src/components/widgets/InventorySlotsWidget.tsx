@@ -17,6 +17,7 @@ import { ChevronDownIcon, ChevronRightIcon, GripVerticalIcon, PencilIcon, PlusIc
 import { InlineDiceText } from '../InlineDiceText';
 import { Tooltip } from '../Tooltip';
 import InventoryItemDialog from './InventoryItemDialog';
+import { ItemArt } from './ItemArt';
 import InventoryQuantityDialog from './InventoryQuantityDialog';
 import { getTutorialStepIndex, isTutorialStep, useTutorialStore } from '../../store/useTutorialStore';
 import {
@@ -118,6 +119,9 @@ function InventorySlotsWidget({
     const expanded = expandedItemIds.has(item.id);
     const showFields = hasVisibleFields && (!collapseAttributes || expanded);
     const nameText = <InlineFormulaText text={item.name} />;
+    // A slot holding a single item gives its picture all the room the name and attributes leave free.
+    const hasArt = Boolean(item.icon || item.image?.startsWith('data:image/'));
+    const largeArt = hasArt && !shareSpace;
     return (
       <article
         key={item.id}
@@ -139,6 +143,7 @@ function InventorySlotsWidget({
               <GripVerticalIcon className="h-3 w-3" />
             </button>
           )}
+          {!largeArt && <ItemArt item={item} className="h-5 w-5" />}
           <ItemActivation item={item} widget={widget} canInteract={canInteract} />
           <h3 className="inventory-slot__title min-w-0 flex-1 break-words font-heading text-xs font-bold leading-4 [overflow-wrap:anywhere]">
             {collapsible ? (
@@ -175,9 +180,16 @@ function InventorySlotsWidget({
             </Tooltip>
           )}
         </div>
+        {largeArt && (
+          <div className="relative mt-0.5 min-h-4 flex-1">
+            <ItemArt item={item} fit="contain" className="absolute inset-0 h-full w-full border-0 p-0.5" />
+          </div>
+        )}
         {showFields && (
           <dl
-            className={`mt-0.5 flex min-h-0 min-w-0 flex-row flex-wrap content-start gap-x-2 gap-y-0.5 font-body ${shareSpace ? '' : 'flex-1 overflow-y-auto'}`}
+            className={`mt-0.5 flex min-h-0 min-w-0 flex-row flex-wrap content-start gap-x-2 gap-y-0.5 font-body ${
+              largeArt ? 'max-h-[45%] flex-none overflow-y-auto' : shareSpace ? '' : 'flex-1 overflow-y-auto'
+            }`}
             onWheel={(event) => {
               if (event.currentTarget.scrollHeight > event.currentTarget.clientHeight) event.stopPropagation();
             }}

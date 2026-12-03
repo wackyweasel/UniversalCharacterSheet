@@ -8,6 +8,14 @@ const base = process.env.VITE_BASE_URL || '/UniversalCharacterSheet/'
 // https://vitejs.dev/config/
 export default defineConfig({
   base,
+  build: {
+    rollupOptions: {
+      output: {
+        // The Game Icons set is several MB, so it gets its own lazily loaded chunk that is cached on first use.
+        manualChunks: (id) => (id.includes('@iconify-json/game-icons') ? 'game-icons' : undefined),
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -61,7 +69,18 @@ export default defineConfig({
         ],
         ignoreURLParametersMatching: [/^edge-check$/, /^utm_/, /^fbclid$/],
         globPatterns: ['**/*.{js,css,html,ico,jpg,jpeg,png,svg,webp,woff,woff2}'],
-        globIgnores: ['**/apple-touch-icon.png', '**/favicon.svg', '**/pwa-*.png'],
+        globIgnores: ['**/apple-touch-icon.png', '**/favicon.svg', '**/pwa-*.png', '**/game-icons-*.js'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/game-icons-[^/]+\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'game-icons',
+              expiration: { maxEntries: 2 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),

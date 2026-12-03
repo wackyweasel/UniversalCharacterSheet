@@ -66,7 +66,7 @@ export function stripWidgetImage(widget: Widget): Widget {
     };
   }
 
-  if ((widget.type === 'INVENTORY' || widget.type === 'INVENTORY_SLOTS' || widget.type === 'COMPENDIUM') && widget.data.inventoryItems) {
+  if ((widget.type === 'INVENTORY' || widget.type === 'INVENTORY_SLOTS' || widget.type === 'INVENTORY_GRID' || widget.type === 'COMPENDIUM') && widget.data.inventoryItems) {
     return {
       ...widget,
       data: {
@@ -76,6 +76,16 @@ export function stripWidgetImage(widget: Widget): Widget {
     };
   }
   
+  if (widget.type === 'SKILL_TREE' && widget.data.skillNodes?.some((node) => node.image)) {
+    return {
+      ...widget,
+      data: {
+        ...widget.data,
+        skillNodes: widget.data.skillNodes.map(({ image: _image, ...node }) => node),
+      },
+    };
+  }
+
   // For MAP_SKETCHER, we might have shapes with image data
   if (widget.type === 'MAP_SKETCHER' && widget.data.mapShapes) {
     return {

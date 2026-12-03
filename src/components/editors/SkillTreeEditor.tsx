@@ -3,6 +3,7 @@ import type { SkillTreeNode } from '../../types';
 import { VariableLabelControl } from '../VariableLabelControl';
 import { PlusIcon, TrashIcon } from '../icons';
 import { Tooltip } from '../Tooltip';
+import { ItemArtControl } from '../widgets/ItemArtControl';
 import { CollapsibleSection } from './CollapsibleSection';
 import { IntegerInput } from './IntegerInput';
 import { EffectsEditButton } from './EffectsEditButton';
@@ -136,6 +137,11 @@ export function SkillTreeEditor({ widget, updateData }: EditorProps) {
                   </Tooltip>
                 </div>
                 <input aria-label={`${name} description`} className={inputClass} value={node.description ?? ''} placeholder="Description (optional)" onChange={(event) => updateNode(node.id, { description: event.target.value || undefined })} />
+                <ItemArtControl
+                  value={node}
+                  noun="skill"
+                  onChange={(art) => updateNode(node.id, { icon: art.icon, iconColor: art.iconColor, image: art.image })}
+                />
                 <EffectsEditButton widget={widget} collection="skillNodes" index={index} onSave={updateData} />
                 {selectable.length > 0 && (
                   <div className="space-y-2">

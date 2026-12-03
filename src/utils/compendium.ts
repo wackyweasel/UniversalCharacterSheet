@@ -6,6 +6,7 @@ import type {
   GridMapTokenSize,
   InventoryFieldTemplate,
   InventoryFieldType,
+  InventoryGridCell,
   InventoryItem,
   InventoryItemField,
   ItemEffect,
@@ -26,6 +27,8 @@ import {
   normalizeInventoryQuantity,
   toCodexItem,
 } from './inventory';
+import { isGameIconName, isHexColor } from './gameIcons';
+import { canPlaceShape, getGridOccupancy, getGridSize, getItemShape, normalizeShape, placeItemInGrid } from './inventoryGrid';
 import { getSlotItems, getSlotMaxItems } from './inventorySlots';
 import { stripCompendiumSectionImages } from './stripImages';
 
@@ -236,11 +239,52 @@ export function getCompendiumDescriptionText(item: InventoryItem): string {
   return item.description ? stripHtml(item.description).replace(/\s+/g, ' ').trim() : '';
 }
 
+export const MAX_TAG_LENGTH = 30;
+export const MAX_TAGS_PER_ENTRY = 12;
+
+/** Trims and collapses whitespace, drops empty and repeated tags (ignoring case), and limits length and count. */
+export function normalizeTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const tag = entry.replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LENGTH).trim();
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= MAX_TAGS_PER_ENTRY) break;
+  }
+  return tags;
+}
+
+/** Every distinct tag used by the sections' entries, sorted, with how many entries use it. */
+export function collectCompendiumTags(sections: CompendiumSection[]): { tag: string; count: number }[] {
+  const counts = new Map<string, { tag: string; count: number }>();
+  sections.forEach((section) => section.items.forEach((item) => {
+    normalizeTags(item.tags).forEach((tag) => {
+      const existing = counts.get(tag.toLowerCase());
+      if (existing) existing.count += 1;
+      else counts.set(tag.toLowerCase(), { tag, count: 1 });
+    });
+  }));
+  return Array.from(counts.values()).sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
+}
+
+/** Whether the entry has every one of the tags (ignoring case). No tags selected matches everything. */
+export function compendiumItemHasTags(item: InventoryItem, tags: readonly string[]): boolean {
+  if (tags.length === 0) return true;
+  const own = new Set(normalizeTags(item.tags).map((tag) => tag.toLowerCase()));
+  return tags.every((tag) => own.has(tag.toLowerCase()));
+}
+
 export function compendiumItemMatches(item: InventoryItem, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   const haystack = [
     item.name,
+    ...(item.tags ?? []),
     ...item.fields.flatMap((field) => [field.name, String(field.value)]),
     getCompendiumDescriptionText(item),
   ].join('\n').toLowerCase();
@@ -251,7 +295,7 @@ export function compendiumItemMatches(item: InventoryItem, query: string): boole
 export function createCompendiumEntryFromItem(item: InventoryItem): InventoryItem | null {
   const name = item.name.trim();
   if (!name) return null;
-  const { slotId: _slotId, active: _active, description, ...rest } = item;
+  const { slotId: _slotId, active: _active, gridPosition: _gridPosition, description, ...rest } = item;
   const trimmedDescription = description?.trim() ? description : undefined;
   return toCodexItem({
     ...rest,
@@ -272,7 +316,7 @@ export function instantiateCompendiumItem(
   templates: InventoryFieldTemplate[],
   options: { allowQuantity?: boolean } = {},
 ): InventoryItem {
-  const { slotId: _slotId, active: _active, ...entry } = item;
+  const { slotId: _slotId, active: _active, gridPosition: _gridPosition, tags: _tags, ...entry } = item;
   const source = options.allowQuantity === false ? toCodexItem(entry) : fromCodexItem(entry);
   const { quantity, ...rest } = source;
   const tracksWeight = templates.some((template) => template.reserved === 'weight');
@@ -347,7 +391,7 @@ function sanitizeEffects(value: unknown): ItemEffect[] | undefined {
 export function copyCompendiumItemToWidgetData(
   entry: InventoryItem,
   widget: Pick<Widget, 'type' | 'data'>,
-  options: { targetIndex?: number; targetSlotId?: string } = {},
+  options: { targetIndex?: number; targetSlotId?: string; targetCell?: InventoryGridCell } = {},
 ): { items: InventoryItem[]; createdItem: InventoryItem } | null {
   if (!isInventoryWidgetType(widget.type)) return null;
   const currentItems = widget.data.inventoryItems ?? [];
@@ -355,6 +399,20 @@ export function copyCompendiumItemToWidgetData(
   const templates = endpoint.tracksWeight
     ? ensureWeightTemplate(widget.data.inventoryDefaultFields ?? [])
     : (widget.data.inventoryDefaultFields ?? []);
+
+  if (widget.type === 'INVENTORY_GRID') {
+    if (options.targetSlotId !== undefined) return null;
+    const instantiated = adaptInventoryItem(instantiateCompendiumItem(entry, templates, { allowQuantity: true }), endpoint, endpoint);
+    const size = getGridSize(widget.data);
+    // Without a drop square the item takes the first free spot; a drop square must fit exactly.
+    const createdItem = options.targetCell
+      ? (canPlaceShape(getItemShape(instantiated), options.targetCell, size, getGridOccupancy(currentItems, size))
+        ? { ...instantiated, gridPosition: { x: options.targetCell.x, y: options.targetCell.y } }
+        : null)
+      : placeItemInGrid(currentItems, instantiated, size);
+    return createdItem ? { items: [...currentItems, createdItem], createdItem } : null;
+  }
+  if (options.targetCell !== undefined) return null;
 
   if (widget.type === 'INVENTORY_SLOTS') {
     if (!options.targetSlotId) return null;
@@ -434,12 +492,20 @@ function sanitizeItem(value: unknown): InventoryItem | null {
   if (!name) return null;
   const quantity = normalizeInventoryQuantity(raw.quantity);
   const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') ? raw.image : undefined;
+  const icon = !image && isGameIconName(raw.icon) ? raw.icon : undefined;
+  const iconColor = icon && isHexColor(raw.iconColor) ? raw.iconColor.toLowerCase() : undefined;
+  const shape = Array.isArray(raw.shape) ? normalizeShape(raw.shape) : undefined;
+  const tags = normalizeTags(raw.tags);
   const token = sanitizeTokenConfig(raw.token);
   return toCodexItem({
     id: uuidv4(),
     name,
     ...(quantity !== undefined ? { quantity } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(shape && shape.length > 1 ? { shape } : {}),
     ...(image ? { image } : {}),
+    ...(icon ? { icon } : {}),
+    ...(iconColor ? { iconColor } : {}),
     ...(typeof raw.description === 'string' && raw.description.trim() ? { description: raw.description } : {}),
     fields: (Array.isArray(raw.fields) ? raw.fields : []).flatMap((field) => sanitizeField(field) ?? []),
     ...(raw.effects !== undefined ? { effects: sanitizeEffects(raw.effects) } : {}),
@@ -477,7 +543,7 @@ export function serializeCompendium(
       name: section.name,
       ...(section.defaultFields && section.defaultFields.length > 0 ? { defaultFields: section.defaultFields } : {}),
       ...(section.defaultToken ? { defaultToken: section.defaultToken } : {}),
-      items: section.items.map(({ slotId: _slotId, active: _active, ...item }) => item),
+      items: section.items.map(({ slotId: _slotId, active: _active, gridPosition: _gridPosition, ...item }) => item),
     })),
   }, null, 2);
 }

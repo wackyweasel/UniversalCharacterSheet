@@ -165,6 +165,7 @@ function renderWidgetSummary(widget: Widget) {
       );
     case 'INVENTORY':
     case 'INVENTORY_SLOTS':
+    case 'INVENTORY_GRID':
     case 'COMPENDIUM': {
       const items = d.inventoryItems || [];
       return items.length > 0 ? (

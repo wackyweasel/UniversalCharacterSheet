@@ -9,7 +9,7 @@ import {
   InventoryItem,
   InventoryItemField,
 } from '../../types';
-import { TOKEN_SIZES, TOKEN_SIZE_NAMES, readCompendiumItemImage, readTokenImage } from '../../utils/gridMapTokens';
+import { TOKEN_SIZES, TOKEN_SIZE_NAMES, readTokenImage } from '../../utils/gridMapTokens';
 import { resolveCompendiumTokenConfig } from '../../utils/compendiumToken';
 import {
   coerceInventoryFieldValue,
@@ -24,8 +24,13 @@ import {
 } from '../../utils/inventory';
 import { usePointerReorder } from '../../hooks';
 import { useStore } from '../../store/useStore';
-import { createCompendiumEntryFromItem, getCompendiumSections, instantiateCompendiumItem } from '../../utils/compendium';
+import { createCompendiumEntryFromItem, collectCompendiumTags, getCompendiumSections, instantiateCompendiumItem } from '../../utils/compendium';
 import { GripVerticalIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from '../icons';
+import { applyItemArt } from '../../utils/gameIcons';
+import { withItemShape } from '../../utils/inventoryGrid';
+import { ItemArtControl } from './ItemArtControl';
+import { ItemShapeEditor } from './ItemShapeEditor';
+import { ItemTagsEditor } from './ItemTagsEditor';
 import { TextFormulaControls } from '../editors/TextFormulaControls';
 import { RichTextField } from '../RichTextField';
 import { Tooltip } from '../Tooltip';
@@ -52,10 +57,12 @@ interface InventoryItemDialogProps {
   allowCompendium?: boolean;
   /** Offers an optional standard weight attribute instead of a fixed default one. Used by the compendium panel. */
   optionalWeight?: boolean;
-  /** Offers an optional compressed item/entry image picker. */
-  allowImage?: boolean;
   /** Offers Grid Map token appearance/visibility settings (used for Compendium entries / enemies). */
   allowTokenSettings?: boolean;
+  /** Offers choosing the squares the item covers on a grid inventory. */
+  allowShape?: boolean;
+  /** Offers tags for filtering compendium entries. */
+  allowTags?: boolean;
   /** Optional section-level default token settings inherited unless overridden on this entry. */
   sectionDefaultToken?: CompendiumTokenConfig;
 }
@@ -80,8 +87,9 @@ export default function InventoryItemDialog({
   allowQuantity = true,
   allowCompendium = true,
   optionalWeight = false,
-  allowImage = false,
   allowTokenSettings = false,
+  allowShape = false,
+  allowTags = false,
   sectionDefaultToken,
 }: InventoryItemDialogProps) {
   const nounLabel = noun.charAt(0).toUpperCase() + noun.slice(1);
@@ -96,8 +104,7 @@ export default function InventoryItemDialog({
   const [addMultiple, setAddMultiple] = useState(false);
   const [descriptionEnabled, setDescriptionEnabled] = useState(() => Boolean(item?.description?.trim()));
   const [tokenSectionOpen, setTokenSectionOpen] = useState(() => Boolean(item?.token || sectionDefaultToken));
-  const [itemImageError, setItemImageError] = useState<string | null>(null);
-  const itemImageInputRef = useRef<HTMLInputElement>(null);
+  const [shapeEditorKey, setShapeEditorKey] = useState(0);
   const [tokenImageError, setTokenImageError] = useState<string | null>(null);
   const tokenFileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -107,6 +114,7 @@ export default function InventoryItemDialog({
   const character = useStore((state) => state.characters.find((entry) => entry.id === state.activeCharacterId));
   const compendiumSections = useMemo(() => getCompendiumSections({ compendium }).filter((section) => section.items.length > 0), [compendium]);
   const allCompendiumSections = useMemo(() => getCompendiumSections({ compendium }), [compendium]);
+  const knownTags = useMemo(() => collectCompendiumTags(allCompendiumSections).map((entry) => entry.tag), [allCompendiumSections]);
   const saveCompendiumItem = useStore((state) => state.saveCompendiumItem);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [savedSectionName, setSavedSectionName] = useState<string | null>(null);
@@ -263,6 +271,7 @@ export default function InventoryItemDialog({
 
   const applyCompendiumEntry = (entry: InventoryItem) => {
     setDraft(instantiateCompendiumItem(entry, defaultFields, { allowQuantity }));
+    setShapeEditorKey((key) => key + 1);
     setDescriptionEnabled(Boolean(entry.description?.trim()));
     const tutorial = useTutorialStore.getState();
     if (isTutorialStep(tutorial.tutorialStep, 'compendium-pick-entry')) tutorial.advanceTutorial();
@@ -319,6 +328,7 @@ export default function InventoryItemDialog({
     }
     if (!isEditing && addMultiple) {
       setDraft(createInventoryItem('', defaultFields));
+      setShapeEditorKey((key) => key + 1);
       setDescriptionEnabled(false);
       setConfirmDelete(false);
       setSaveMenuOpen(false);
@@ -366,62 +376,29 @@ export default function InventoryItemDialog({
             />
           </label>
 
-          {(allowImage || Boolean(draft.image)) && (
-            <div>
-              <span className="mb-1 block text-xs font-semibold">
-                Image <span className="font-normal text-theme-muted">(optional, auto-compressed)</span>
-              </span>
-              <div className="flex items-center gap-2.5">
-                {draft.image && draft.image.startsWith('data:image/') && (
-                  <img
-                    src={draft.image}
-                    alt={draft.name || `${nounLabel} preview`}
-                    className="h-12 w-12 shrink-0 rounded-button border border-theme-border bg-theme-background object-cover"
-                  />
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => itemImageInputRef.current?.click()}
-                    className="widget-control flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
-                  >
-                    <UploadIcon className="h-3.5 w-3.5" />
-                    {draft.image ? 'Replace image' : 'Upload image'}
-                  </button>
-                  {draft.image && (
-                    <button
-                      type="button"
-                      onClick={() => setDraft((current) => ({ ...current, image: undefined }))}
-                      className="widget-control flex items-center gap-1 px-2.5 py-1.5 text-xs"
-                    >
-                      <TrashIcon className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
-                  )}
-                </div>
-                <input
-                  ref={itemImageInputRef}
-                  type="file"
-                  accept="image/*"
-                  aria-label={`Upload ${noun} image`}
-                  className="hidden"
-                  tabIndex={-1}
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (!file) return;
-                    try {
-                      const compressed = await readCompendiumItemImage(file);
-                      setDraft((current) => ({ ...current, image: compressed }));
-                      setItemImageError(null);
-                    } catch {
-                      setItemImageError('That image could not be loaded.');
-                    }
-                  }}
-                />
-              </div>
-              {itemImageError && <p role="alert" className="mt-1 text-xs text-red-500">{itemImageError}</p>}
-            </div>
+          <ItemArtControl
+            value={draft}
+            noun={noun}
+            onChange={(art) => setDraft((current) => applyItemArt(current, art))}
+          />
+
+          {allowShape && (
+            <ItemShapeEditor
+              key={shapeEditorKey}
+              item={draft}
+              onChange={(shape) => setDraft((current) => withItemShape(current, shape))}
+            />
+          )}
+
+          {allowTags && (
+            <ItemTagsEditor
+              tags={draft.tags ?? []}
+              suggestions={knownTags}
+              onChange={(tags) => setDraft((current) => {
+                const { tags: _tags, ...rest } = current;
+                return tags.length > 0 ? { ...rest, tags } : rest;
+              })}
+            />
           )}
 
           {showCompendiumPicker && (

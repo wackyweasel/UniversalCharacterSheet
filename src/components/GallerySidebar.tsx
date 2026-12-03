@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useUserPresetStore, type UserPreset } from '../store/useUserPresetStore';
 import { useCustomThemeStore, type CustomTheme } from '../store/useCustomThemeStore';
-import { useTemplateStore, type AnyTemplate } from '../store/useTemplateStore';
+import { isGroupTemplate, useTemplateStore, type AnyTemplate } from '../store/useTemplateStore';
 import { useGallery, submitToGallery, GalleryPreset, GalleryTheme, GalleryTemplate } from '../hooks/useGallery';
 import { IMAGE_TEXTURES, getShadowStyleCSS, getTextureCSS, isImageTexture } from '../store/useThemeStore';
 import { v4 as uuidv4 } from 'uuid';
@@ -9,8 +9,8 @@ import GalleryShareModal from './GalleryShareModal';
 import { TUTORIAL_STEPS, useTutorialStore } from '../store/useTutorialStore';
 import { ChevronDownIcon, DotsVerticalIcon, XIcon } from './icons';
 import { useTelemetryStore } from '../store/useTelemetryStore';
-import { stripWidgetImage } from '../utils/stripImages';
-import type { Character } from '../types';
+import { stripCompendiumSectionImages, stripWidgetImage } from '../utils/stripImages';
+import type { Character, Widget, WidgetType } from '../types';
 import type { CharacterPreset } from '../presets';
 
 interface GallerySidebarProps {
@@ -361,9 +361,10 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
     if (shareType === 'preset') {
       const preset = userPresets.find(p => p.id === shareItemId);
       if (preset) {
-        // Strip images from preset data
+        // Strip images from preset data, including the ones on compendium entries
         const strippedPreset = {
           ...preset.preset,
+          ...(preset.preset.compendium ? { compendium: preset.preset.compendium.map(stripCompendiumSectionImages) } : {}),
           sheets: preset.preset.sheets.map(sheet => ({
             ...sheet,
             widgets: sheet.widgets.map(stripWidgetImage)
@@ -381,7 +382,13 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
     } else {
       const template = templates.find(t => t.id === shareItemId);
       if (template) {
-        data = template;
+        // Templates hold widget data, which can contain uploaded images.
+        const stripData = (type: WidgetType, widgetData: Widget['data']) => (
+          stripWidgetImage({ id: '', type, x: 0, y: 0, data: widgetData }).data
+        );
+        data = isGroupTemplate(template)
+          ? { ...template, widgets: template.widgets.map((widget) => ({ ...widget, data: stripData(widget.type, widget.data) })) }
+          : { ...template, data: stripData(template.type, template.data) };
         sheet = 'Templates';
       }
     }

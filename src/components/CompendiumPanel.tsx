@@ -13,6 +13,8 @@ import type {
   InventoryItem,
 } from '../types';
 import {
+  collectCompendiumTags,
+  compendiumItemHasTags,
   compendiumItemMatches,
   describeCompendiumImport,
   describeCompendiumReplace,
@@ -33,6 +35,7 @@ import {
 } from '../utils/inventory';
 import { useCompendiumItemDrag } from '../hooks/useCompendiumItemDrag';
 import InventoryItemDialog from './widgets/InventoryItemDialog';
+import { ItemArt } from './widgets/ItemArt';
 import { InlineDiceRichText } from './InlineDiceRichText';
 import { downloadText, ModalShell } from './TransferModal';
 import {
@@ -472,6 +475,7 @@ export default function CompendiumPanel() {
   );
 
   const [query, setQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [newSectionName, setNewSectionName] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -501,13 +505,28 @@ export default function CompendiumPanel() {
 
   const sections = useMemo(() => getCompendiumSections(character ?? undefined), [character]);
   const normalizedQuery = query.trim();
+  const availableTags = useMemo(() => collectCompendiumTags(sections), [sections]);
+  // A selected tag disappears from the filter once no entry uses it any more.
+  const activeTags = useMemo(
+    () => selectedTags.filter((tag) => availableTags.some((entry) => entry.tag.toLowerCase() === tag.toLowerCase())),
+    [selectedTags, availableTags],
+  );
+  const isFiltering = Boolean(normalizedQuery) || activeTags.length > 0;
+
+  const toggleTag = (tag: string) => setSelectedTags((current) => (
+    current.some((entry) => entry.toLowerCase() === tag.toLowerCase())
+      ? current.filter((entry) => entry.toLowerCase() !== tag.toLowerCase())
+      : [...current, tag]
+  ));
 
   const visibleSections = useMemo(() => sections.flatMap((section) => {
-    if (!normalizedQuery) return [{ section, items: section.items }];
-    const items = section.items.filter((item) => compendiumItemMatches(item, normalizedQuery));
+    if (!normalizedQuery && activeTags.length === 0) return [{ section, items: section.items }];
+    const tagged = section.items.filter((item) => compendiumItemHasTags(item, activeTags));
+    if (!normalizedQuery) return tagged.length > 0 ? [{ section, items: tagged }] : [];
+    const items = tagged.filter((item) => compendiumItemMatches(item, normalizedQuery));
     const nameMatches = section.name.toLowerCase().includes(normalizedQuery.toLowerCase());
-    return items.length > 0 || nameMatches ? [{ section, items: nameMatches ? section.items : items }] : [];
-  }), [sections, normalizedQuery]);
+    return items.length > 0 || (nameMatches && tagged.length > 0) ? [{ section, items: nameMatches ? tagged : items }] : [];
+  }), [sections, normalizedQuery, activeTags]);
 
   useLayoutEffect(() => {
     if (!lastAddedFeedback) return;
@@ -525,6 +544,7 @@ export default function CompendiumPanel() {
   useEffect(() => {
     if (isOpen) return;
     setQuery('');
+    setSelectedTags([]);
     setRenamingId(null);
     setConfirmDeleteId(null);
     setMenu(null);
@@ -538,12 +558,15 @@ export default function CompendiumPanel() {
       if (document.querySelector('[role="dialog"]')) return;
       if (menu) setMenu(null);
       else if (renamingId) setRenamingId(null);
-      else if (query) setQuery('');
+      else if (query || selectedTags.length > 0) {
+        setQuery('');
+        setSelectedTags([]);
+      }
       else setOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, menu, query, renamingId, setOpen]);
+  }, [isOpen, menu, query, selectedTags, renamingId, setOpen]);
 
   useEffect(() => {
     if (!menu) return;
@@ -738,6 +761,8 @@ export default function CompendiumPanel() {
             alt=""
             className="mt-0.5 h-8 w-8 shrink-0 rounded-button border border-theme-border object-cover"
           />
+        ) : item.icon ? (
+          <ItemArt item={item} className="mt-0.5 h-8 w-8" />
         ) : hasTokenStyle ? (
           <span
             className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/60 text-[10px] font-bold text-white"
@@ -754,6 +779,28 @@ export default function CompendiumPanel() {
             {item.name}
             {item.quantity !== undefined && <span className="ml-1.5 text-xs font-normal text-theme-muted">×{item.quantity}</span>}
           </p>
+          {item.tags && item.tags.length > 0 && (
+            <ul className="mt-1 flex flex-wrap gap-1" aria-label="Tags">
+              {item.tags.map((tag) => {
+                const pressed = activeTags.some((entry) => entry.toLowerCase() === tag.toLowerCase());
+                return (
+                  <li key={tag}>
+                    <button
+                      type="button"
+                      onClick={() => toggleTag(tag)}
+                      aria-pressed={pressed}
+                      title={pressed ? `Stop filtering by ${tag}` : `Filter by ${tag}`}
+                      className={`rounded-full border px-1.5 text-[10px] font-body leading-4 transition-colors ${
+                        pressed ? 'border-theme-accent bg-theme-accent text-theme-paper' : 'border-theme-border text-theme-muted hover:border-theme-accent hover:text-theme-accent'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {attributes.length > 0 && (
             <p className="mt-0.5 line-clamp-2 text-xs text-theme-muted font-body">
               {attributes.map((field) => (field.type === 'checkbox' ? field.name : `${field.name}: ${field.value}`)).join(' · ')}
@@ -826,7 +873,7 @@ export default function CompendiumPanel() {
   };
 
   const renderSection = ({ section, items }: { section: CompendiumSection; items: InventoryItem[] }) => {
-    const isCollapsed = !normalizedQuery && collapsed.has(section.id);
+    const isCollapsed = !isFiltering && collapsed.has(section.id);
     const isRenaming = renamingId === section.id;
     const isConfirmingDelete = confirmDeleteId === section.id;
     return (
@@ -1031,6 +1078,33 @@ export default function CompendiumPanel() {
             </button>
           )}
         </span>
+        {availableTags.length > 0 && (
+          <div role="group" aria-label="Filter by tag" className="flex flex-wrap items-center gap-1">
+            {availableTags.map(({ tag, count }) => {
+              const pressed = activeTags.some((entry) => entry.toLowerCase() === tag.toLowerCase());
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => toggleTag(tag)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-body transition-colors ${
+                    pressed
+                      ? 'border-theme-accent bg-theme-accent text-theme-paper'
+                      : 'border-theme-border bg-theme-paper text-theme-ink hover:border-theme-accent'
+                  }`}
+                >
+                  {tag} <span className={pressed ? 'opacity-80' : 'text-theme-muted'}>{count}</span>
+                </button>
+              );
+            })}
+            {activeTags.length > 0 && (
+              <button type="button" onClick={() => setSelectedTags([])} className="px-1 text-[11px] text-theme-muted underline hover:text-theme-accent">
+                Clear tags
+              </button>
+            )}
+          </div>
+        )}
         <form data-tutorial="compendium-add-section" onSubmit={handleAddSection} className="flex gap-2">
           <input
             value={newSectionName}
@@ -1054,7 +1128,7 @@ export default function CompendiumPanel() {
         ) : visibleSections.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-8 py-12 text-center">
             <p className="font-heading text-base font-bold text-theme-ink">No matching entries</p>
-            <button type="button" onClick={() => setQuery('')} className={`${buttonClass} mt-4`}>Clear search</button>
+            <button type="button" onClick={() => { setQuery(''); setSelectedTags([]); }} className={`${buttonClass} mt-4`}>Clear search and filters</button>
           </div>
         ) : (
           <div className="space-y-3 p-4">
@@ -1093,7 +1167,8 @@ export default function CompendiumPanel() {
           allowCompendium={false}
           allowQuantity={false}
           optionalWeight
-          allowImage
+          allowShape
+          allowTags
           allowTokenSettings
           sectionDefaultToken={dialogSection.defaultToken}
           onClose={closeItemDialog}

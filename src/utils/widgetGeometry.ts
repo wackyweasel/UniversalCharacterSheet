@@ -32,6 +32,7 @@ const MIN_WIDGET_DIMENSIONS: Record<WidgetType, { width: number; height: number 
   'INITIATIVE_TRACKER': { width: 90, height: 60 },
   'INVENTORY': { width: 150, height: 80 },
   'INVENTORY_SLOTS': { width: 200, height: 200 },
+  'INVENTORY_GRID': { width: 160, height: 140 },
   'COMPENDIUM': { width: 150, height: 80 },
   'DECK': { width: 70, height: 40 },
   'DECK_OF_CARDS': { width: 100, height: 120 },

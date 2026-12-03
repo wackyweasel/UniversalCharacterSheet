@@ -37,6 +37,16 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.22.0',
+    changes: [
+      'New Mausritter inventory widget: a grid where every item covers squares in its own shape. Drag items around the grid, or between it and any Inventory, Equipment or Codex widget and the Compendium. A preview shows where the item would land, and a drop that does not fit does nothing.',
+      'Item shapes: pick any squares in the item editor (L shapes, rings with a hole, pieces that do not touch). The item image or icon fills the shape, and other items can fit into its holes. The shape can also be set on Compendium entries.',
+      'Hover an item on the grid (or tap it on a touch device) to see its attributes. Click it with a mouse to edit it. The widget tracks weight and encumbrance like Inventory and Equipment (container and global weight). The widget editor sets the grid size and warns before removing items that no longer fit.',
+      'Icons and images for items: choose from about 4,000 game-icons.net icons (by Lorc, Delapouite and contributors, CC BY 3.0) with a searchable picker, or upload your own image. Available in Inventory, Equipment, Codex, Mausritter inventory and the Compendium, and shown next to the item. Icons follow the theme colors by default, and each icon can be given its own color. Skills in the Skill tree can have an icon or image too. The icon library loads the first time it is needed.',
+      'Compendium tags: give entries optional tags, then filter the compendium by one or more tags (entries must have all the selected tags). Tags are searchable, shown on entries, and included in compendium export and import.',
+    ],
+  },
+  {
     version: '1.21.0',
     changes: [
       'New Actions widget: track actions, bonus actions, reactions and more per turn, with custom icons, and auto refill from the Initiative Tracker.',

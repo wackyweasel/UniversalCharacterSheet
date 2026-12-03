@@ -6,6 +6,13 @@ import { getInventoryItemQuantity, getInventoryWidgetTerms } from '../utils/inve
 import { getSlotItems, getSlotMaxItems } from '../utils/inventorySlots';
 import { dispatchGridMapCompendiumDrag, dispatchGridMapCompendiumDrop } from '../utils/compendiumToken';
 import { useTouchCameraPinchCancellation } from './useTouchCamera';
+import {
+  clearGridDropPreview,
+  getCenterGrabOffset,
+  GRID_SELECTOR,
+  resolveGridDrop,
+  showGridDropPreview,
+} from './inventoryGridDrop';
 
 const COMPENDIUM_ROW_SELECTOR = '[data-compendium-entry-row="true"]';
 const COMPENDIUM_ZONE_SELECTOR = '[data-compendium-drop-zone="true"]';
@@ -36,6 +43,13 @@ type CompendiumDragTarget =
       kind: 'widget-slot';
       widgetId: string;
       slotId: string;
+    }
+  | {
+      kind: 'widget-grid';
+      widgetId: string;
+      cell: import('../types').InventoryGridCell;
+      /** The entry does not fit on the grid at that square. */
+      blocked: boolean;
     }
   | {
       kind: 'grid-map';
@@ -103,6 +117,7 @@ export function useCompendiumItemDrag({
       activeDropZoneRef.current.classList.remove('inventory-drop-zone--active', 'compendium-section--drop-active');
       activeDropZoneRef.current = null;
     }
+    clearGridDropPreview();
   };
 
   const setActiveDropZone = (zone: HTMLElement, className = 'inventory-drop-zone--active') => {
@@ -121,7 +136,7 @@ export function useCompendiumItemDrag({
 
   const updateDragPreview = (drag: ActiveCompendiumDrag, target: CompendiumDragTarget | null) => {
     clearDragPreview();
-    const isWidgetCopy = target?.kind === 'widget-list' || target?.kind === 'widget-slot' || target?.kind === 'grid-map';
+    const isWidgetCopy = target?.kind === 'widget-list' || target?.kind === 'widget-slot' || target?.kind === 'widget-grid' || target?.kind === 'grid-map';
     drag.sourceElement.classList.toggle('compendium-entry--copy-source', isWidgetCopy);
     if (target?.kind === 'grid-map') {
       const gridZone = Array.from(document.querySelectorAll<HTMLElement>(GRID_MAP_ZONE_SELECTOR))
@@ -178,6 +193,15 @@ export function useCompendiumItemDrag({
       targetZone.style.paddingBottom = `${basePaddingBottom + draggedHeight + (targetRows.length > 0 ? targetGap : 0)}px`;
       expandedDropZoneRef.current = targetZone;
       targetRows.slice(target.index).forEach((element) => shiftItem(element, draggedHeight + targetGap));
+      return;
+    }
+
+    if (target.kind === 'widget-grid') {
+      const targetGrid = Array.from(document.querySelectorAll<HTMLElement>(GRID_SELECTOR))
+        .find((grid) => grid.dataset.inventoryWidgetId === target.widgetId);
+      if (!targetGrid) return;
+      setActiveDropZone(targetGrid);
+      showGridDropPreview(targetGrid, drag.item, { widgetId: target.widgetId, cell: target.cell, valid: !target.blocked });
       return;
     }
 
@@ -284,6 +308,16 @@ export function useCompendiumItemDrag({
         return { kind: 'widget-slot', widgetId: widget.id, slotId: slot.id };
       }
 
+      const gridEl = hit.closest<HTMLElement>(GRID_SELECTOR);
+      if (gridEl?.dataset.inventoryWidgetId) {
+        const widget = findActiveSheetWidget(gridEl.dataset.inventoryWidgetId);
+        const drag = dragRef.current;
+        if (!widget || widget.locked || useStore.getState().mode === 'print' || !drag) return null;
+        const drop = resolveGridDrop(gridEl, widget, drag.item, getCenterGrabOffset(drag.item), clientX, clientY);
+        if (!drop) return null;
+        return { kind: 'widget-grid', widgetId: widget.id, cell: drop.cell, blocked: !drop.valid };
+      }
+
       const zoneEl = hit.closest<HTMLElement>(ZONE_SELECTOR);
       if (zoneEl?.dataset.inventoryWidgetId) {
         const widget = findActiveSheetWidget(zoneEl.dataset.inventoryWidgetId);
@@ -386,6 +420,19 @@ export function useCompendiumItemDrag({
             logWidgetCopyTimeline(drag.target.widgetId, created);
             if (ghostRect) widgetRects.set(created.id, ghostRect);
             animateToCommittedPositions(INVENTORY_ROW_SELECTOR, 'inventoryItemId', widgetRects);
+          }
+        } else if (drag.target.kind === 'widget-grid') {
+          if (!drag.target.blocked) {
+            const created = copyCompendiumItemToWidget({
+              item: drag.item,
+              targetWidgetId: drag.target.widgetId,
+              targetCell: drag.target.cell,
+            });
+            if (created) {
+              logWidgetCopyTimeline(drag.target.widgetId, created);
+              if (ghostRect) widgetRects.set(created.id, ghostRect);
+              animateToCommittedPositions(INVENTORY_ROW_SELECTOR, 'inventoryItemId', widgetRects);
+            }
           }
         } else if (drag.target.kind === 'widget-slot') {
           const created = copyCompendiumItemToWidget({

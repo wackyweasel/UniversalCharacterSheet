@@ -31,6 +31,32 @@ describe('stripImages', () => {
     expect(stripImages(characterWith(widget)).sheets[0].widgets[0].data.imageUrl).toBeUndefined();
   });
 
+  it('removes uploaded skill images but keeps skill icons and colors', () => {
+    const widget = { id: 'w', type: 'SKILL_TREE', data: { skillNodes: [
+      { id: 'a', name: 'Cleave', cost: 1, requires: [], unlocked: false, image: 'data:image/png;base64,AAAA' },
+      { id: 'b', name: 'Dodge', cost: 1, requires: [], unlocked: false, icon: 'sword', iconColor: '#ff0000' },
+    ] } } as unknown as Widget;
+    const [cleave, dodge] = stripImages(characterWith(widget)).sheets[0].widgets[0].data.skillNodes!;
+    expect('image' in cleave).toBe(false);
+    expect(cleave.name).toBe('Cleave');
+    expect(dodge).toMatchObject({ icon: 'sword', iconColor: '#ff0000' });
+  });
+
+  it('removes uploaded item images from every widget that holds items, but keeps icons, colors and shapes', () => {
+    const item = (id: string) => ({
+      id, name: id, fields: [], image: 'data:image/webp;base64,IMG', icon: 'sword', iconColor: '#ff0000', shape: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+    });
+    const widgets = (['INVENTORY', 'INVENTORY_SLOTS', 'INVENTORY_GRID', 'COMPENDIUM'] as const).map((type) => (
+      { id: type, type, x: 0, y: 0, data: { inventoryItems: [item(type)] } } as unknown as Widget
+    ));
+    const stripped = stripImages({ id: 'c', name: 'C', activeSheetId: 's', sheets: [{ id: 's', name: 'Main', widgets }] });
+    stripped.sheets[0].widgets.forEach((widget) => {
+      const [entry] = widget.data.inventoryItems!;
+      expect(entry.image, widget.type).toBeUndefined();
+      expect(entry, widget.type).toMatchObject({ icon: 'sword', iconColor: '#ff0000', shape: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
+    });
+  });
+
   it('removes images from compendium entries, section default tokens, and inventory/codex widget items', () => {
     const character: Character = {
       id: 'c',

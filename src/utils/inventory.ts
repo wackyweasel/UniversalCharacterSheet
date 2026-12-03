@@ -324,9 +324,9 @@ export function getCharacterGlobalInventoryLoad(character: Character | undefined
   ), 0);
 }
 
-/** Widgets that hold inventory items: the list inventory, the slot-based one and the codex. */
-export function isInventoryWidgetType(type: WidgetType | undefined): type is 'INVENTORY' | 'INVENTORY_SLOTS' | 'COMPENDIUM' {
-  return type === 'INVENTORY' || type === 'INVENTORY_SLOTS' || type === 'COMPENDIUM';
+/** Widgets that hold inventory items: the list inventory, the slot-based one, the grid one and the codex. */
+export function isInventoryWidgetType(type: WidgetType | undefined): type is 'INVENTORY' | 'INVENTORY_SLOTS' | 'INVENTORY_GRID' | 'COMPENDIUM' {
+  return type === 'INVENTORY' || type === 'INVENTORY_SLOTS' || type === 'INVENTORY_GRID' || type === 'COMPENDIUM';
 }
 
 /** Where an item lives. Codex widgets track neither quantity nor weight. */
@@ -411,8 +411,9 @@ export function getInventoryWidgetTerms(type: WidgetType | undefined): { title: 
 }
 
 function withSlot(item: InventoryItem, slotId: string | undefined): InventoryItem {
-  if (item.slotId === slotId) return item;
-  const next = { ...item, slotId };
+  if (item.slotId === slotId && !item.gridPosition) return item;
+  const { gridPosition: _gridPosition, ...rest } = item;
+  const next: InventoryItem = { ...rest, slotId };
   if (slotId === undefined) delete next.slotId;
   return next;
 }

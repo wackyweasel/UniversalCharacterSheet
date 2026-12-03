@@ -20,6 +20,16 @@ import {
   splitInventoryItem as splitInventoryItemData,
 } from '../utils/inventory';
 import { getDefaultInventorySlotsData, getSlotMaxItems, INVENTORY_SLOTS_DEFAULT_SIZE } from '../utils/inventorySlots';
+import {
+  getDefaultInventoryGridData,
+  getGridSize,
+  INVENTORY_GRID_DEFAULT_SIZE,
+  layoutInventoryGrid,
+  moveInventoryItemToCell,
+  placeItemInGrid,
+  saveItemInGrid,
+  withoutGridPosition,
+} from '../utils/inventoryGrid';
 import { getCardTableBackDesign, getCardTableCards, getCardTableDiscardedCards, normalizeCardTableOrigins } from '../utils/cardTable';
 import { cloneWidgetData, collectWidgetDataIds, migrateCharacter, remapCharacterIds } from '../utils/characterClone';
 import { normalizeWidgetGeometry, snapWidgetCoordinate, snapWidgetDimension, WIDGET_GRID_SIZE } from '../utils/widgetGeometry';
@@ -286,6 +296,8 @@ interface StoreState {
     targetIndex: number;
     /** Drop onto a slot of an inventory slots widget instead of a list position. */
     targetSlotId?: string;
+    /** Drop onto a grid inventory: the square the item's top left corner lands on. */
+    targetCell?: import('../types').InventoryGridCell;
   }) => void;
   saveInventoryItem: (options: {
     sourceWidgetId: string;
@@ -364,6 +376,7 @@ interface StoreState {
     targetWidgetId: string;
     targetIndex?: number;
     targetSlotId?: string;
+    targetCell?: import('../types').InventoryGridCell;
   }) => import('../types').InventoryItem | null;
   importCompendiumSections: (sections: import('../types').CompendiumSection[], mode?: CompendiumImportMode) => CompendiumMergeResult | null;
   // Event actions (active character)
@@ -1049,11 +1062,11 @@ export const useStore = create<StoreState>((rawSet, get) => {
         const DEFAULT_WIDTH = 200;
         const DEFAULT_HEIGHT = 120;
         const newWidgetWidth = snapWidgetDimension(
-          type === 'GRID_MAP' ? 640 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 300 : DEFAULT_WIDTH,
+          type === 'GRID_MAP' ? 640 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'INVENTORY_GRID' ? INVENTORY_GRID_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 300 : DEFAULT_WIDTH,
           DEFAULT_WIDTH,
         ) ?? DEFAULT_WIDTH;
         const newWidgetHeight = snapWidgetDimension(
-          type === 'GRID_MAP' ? 460 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 120 : DEFAULT_HEIGHT,
+          type === 'GRID_MAP' ? 460 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'INVENTORY_GRID' ? INVENTORY_GRID_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 120 : DEFAULT_HEIGHT,
           DEFAULT_HEIGHT,
         ) ?? DEFAULT_HEIGHT;
         const GAP = 20;
@@ -1160,6 +1173,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
             'INVENTORY': 'Inventory',
             'COMPENDIUM': 'Codex',
             'INVENTORY_SLOTS': 'Equipment',
+            'INVENTORY_GRID': 'Inventory',
             'DECK': 'Legacy Deck of Cards',
             'DECK_OF_CARDS': 'Deck of Cards',
             'TIMER': 'Timer',
@@ -1242,6 +1256,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
             ...(type === 'INVENTORY' ? getDefaultInventoryData() : {}),
             ...(type === 'COMPENDIUM' ? getDefaultCompendiumData() : {}),
             ...(type === 'INVENTORY_SLOTS' ? getDefaultInventorySlotsData() : {}),
+            ...(type === 'INVENTORY_GRID' ? getDefaultInventoryGridData() : {}),
             ...(type === 'WALLET' ? { walletCurrencies: createDefaultWalletCurrencies(), walletShowTotal: true } : {}),
             ...(type === 'THRESHOLD_TRACK' ? {
               currentValue: 0,
@@ -2229,15 +2244,16 @@ export const useStore = create<StoreState>((rawSet, get) => {
       get().gatherCardTableCards(widgetId, false, true);
     },
 
-    moveInventoryItem: ({ sourceWidgetId, targetWidgetId, itemId, targetIndex, targetSlotId }) => {
+    moveInventoryItem: ({ sourceWidgetId, targetWidgetId, itemId, targetIndex, targetSlotId, targetCell }) => {
       const state = get();
       const character = state.characters.find((entry) => entry.id === state.activeCharacterId);
       const activeSheet = character?.sheets.find((sheet) => sheet.id === character.activeSheetId);
       const sourceWidget = activeSheet?.widgets.find((widget) => widget.id === sourceWidgetId);
       const targetWidget = activeSheet?.widgets.find((widget) => widget.id === targetWidgetId);
       if (!sourceWidget || !targetWidget || !isInventoryWidgetType(sourceWidget.type) || !isInventoryWidgetType(targetWidget.type)) return;
-      // Slots need a slot to drop on; lists need a position.
+      // Slots need a slot to drop on, grids need a square, and lists need a position.
       if ((targetWidget.type === 'INVENTORY_SLOTS') !== (targetSlotId !== undefined)) return;
+      if ((targetWidget.type === 'INVENTORY_GRID') !== (targetCell !== undefined)) return;
 
       const sourceEndpoint = getInventoryItemEndpoint(sourceWidget);
       const targetEndpoint = getInventoryItemEndpoint(targetWidget);
@@ -2248,15 +2264,33 @@ export const useStore = create<StoreState>((rawSet, get) => {
         ? sourceItems
         : targetWidget.data.inventoryItems || [];
       const targetSlot = targetWidget.data.inventorySlots?.find((slot) => slot.id === targetSlotId);
-      const result = targetSlotId !== undefined
-        ? moveInventoryItemToSlot(sourceItems, targetItems, itemId, targetSlotId, prepareForSource, prepareForTarget, getSlotMaxItems(targetSlot))
-        : moveInventoryItemBetweenLists(sourceItems, targetItems, itemId, targetIndex, prepareForTarget);
+      let result: ReturnType<typeof moveInventoryItemBetweenLists>;
+      if (targetCell !== undefined) {
+        result = moveInventoryItemToCell(sourceItems, targetItems, itemId, targetCell, getGridSize(targetWidget.data), prepareForTarget);
+      } else if (targetSlotId !== undefined) {
+        result = moveInventoryItemToSlot(sourceItems, targetItems, itemId, targetSlotId, prepareForSource, prepareForTarget, getSlotMaxItems(targetSlot));
+        // An item swapped out of a slot has to find room on the grid the dragged item came from.
+        if (result && sourceWidget.type === 'INVENTORY_GRID') {
+          const returned = result.sourceItems.find((entry) => !sourceItems.some((original) => original.id === entry.id));
+          if (returned) {
+            const size = getGridSize(sourceWidget.data);
+            const others = result.sourceItems.filter((entry) => entry.id !== returned.id);
+            const freedPosition = layoutInventoryGrid(sourceItems, size).positions.get(itemId);
+            const refit = placeItemInGrid(others, returned, size, freedPosition);
+            if (!refit) return;
+            result = { ...result, sourceItems: result.sourceItems.map((entry) => (entry.id === returned.id ? refit : entry)) };
+          }
+        }
+      } else {
+        result = moveInventoryItemBetweenLists(sourceItems, targetItems, itemId, targetIndex, prepareForTarget);
+      }
       if (!result) return;
+      const reordered = sourceWidgetId === targetWidgetId && targetSlotId === undefined && targetCell === undefined;
 
-      get()._takeSnapshot(sourceWidgetId === targetWidgetId && targetSlotId === undefined ? 'Reorder inventory item' : 'Move inventory item');
+      get()._takeSnapshot(reordered ? 'Reorder inventory item' : 'Move inventory item');
       set((currentState) => {
         recordStoreEvent(currentState, {
-          eventName: sourceWidgetId === targetWidgetId && targetSlotId === undefined ? 'inventory_item_reordered' : 'inventory_item_moved',
+          eventName: reordered ? 'inventory_item_reordered' : 'inventory_item_moved',
           category: 'widget',
           widgetType: targetWidget.type,
           source: 'inventory',
@@ -2293,14 +2327,22 @@ export const useStore = create<StoreState>((rawSet, get) => {
       const bound = bindItemEffectTargets(character!, item);
       const sourceItems = sourceWidget.data.inventoryItems || [];
       const sourceIndex = sourceItems.findIndex((entry) => entry.id === item.id);
-      const savedItem = adaptInventoryItem(bound.item, getInventoryItemEndpoint(sourceWidget), getInventoryItemEndpoint(targetWidget));
+      const adaptedItem = adaptInventoryItem(bound.item, getInventoryItemEndpoint(sourceWidget), getInventoryItemEndpoint(targetWidget));
+      const savedItem = targetWidget.type === 'INVENTORY_GRID' ? adaptedItem : withoutGridPosition(adaptedItem);
+      const targetGridSize = targetWidget.type === 'INVENTORY_GRID' ? getGridSize(targetWidget.data) : undefined;
       let nextSourceItems: typeof sourceItems;
       let nextTargetItems: typeof sourceItems;
 
       if (sourceWidgetId === targetWidgetId) {
-        nextSourceItems = [...sourceItems];
-        if (sourceIndex >= 0) nextSourceItems[sourceIndex] = savedItem;
-        else nextSourceItems.push(savedItem);
+        if (targetGridSize) {
+          const gridItems = saveItemInGrid(sourceItems, savedItem, targetGridSize);
+          if (!gridItems) throw new Error('There is no room on the grid for this item.');
+          nextSourceItems = gridItems;
+        } else {
+          nextSourceItems = [...sourceItems];
+          if (sourceIndex >= 0) nextSourceItems[sourceIndex] = savedItem;
+          else nextSourceItems.push(savedItem);
+        }
         nextTargetItems = nextSourceItems;
       } else {
         const targetItems = targetWidget.data.inventoryItems || [];
@@ -2308,7 +2350,13 @@ export const useStore = create<StoreState>((rawSet, get) => {
         nextSourceItems = sourceIndex >= 0
           ? sourceItems.filter((entry) => entry.id !== item.id)
           : sourceItems;
-        nextTargetItems = [...targetItems, savedItem];
+        if (targetGridSize) {
+          const gridItems = saveItemInGrid(targetItems, savedItem, targetGridSize);
+          if (!gridItems) throw new Error('There is no room on the grid for this item.');
+          nextTargetItems = gridItems;
+        } else {
+          nextTargetItems = [...targetItems, savedItem];
+        }
       }
 
       const action = sourceIndex < 0
@@ -3315,7 +3363,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
       );
     },
 
-    copyCompendiumItemToWidget: ({ item, targetWidgetId, targetIndex, targetSlotId }) => {
+    copyCompendiumItemToWidget: ({ item, targetWidgetId, targetIndex, targetSlotId, targetCell }) => {
       const state = get();
       if (state.mode === 'print') return null;
       const character = state.characters.find((entry) => entry.id === state.activeCharacterId);
@@ -3323,7 +3371,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
       const targetWidget = activeSheet?.widgets.find((widget) => widget.id === targetWidgetId);
       if (!targetWidget || targetWidget.locked || !isInventoryWidgetType(targetWidget.type)) return null;
 
-      const result = copyCompendiumItemToWidgetData(item, targetWidget, { targetIndex, targetSlotId });
+      const result = copyCompendiumItemToWidgetData(item, targetWidget, { targetIndex, targetSlotId, targetCell });
       if (!result) return null;
 
       get()._takeSnapshot('Add inventory item');

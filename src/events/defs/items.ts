@@ -1,6 +1,7 @@
 import type { InventoryFieldValue, InventoryItem, InventoryItemField, Widget, WidgetData } from '../../types';
 import { createInventoryItem, fromCodexItem, getInventoryItemQuantity, isInventoryWidgetType, toCodexItem } from '../../utils/inventory';
 import { getFirstFreeSlot } from '../../utils/inventorySlots';
+import { getGridSize, placeItemInGrid } from '../../utils/inventoryGrid';
 import { copyCompendiumItemToWidgetData, getCompendiumSections } from '../../utils/compendium';
 import { getActiveNoteContent, getNoteContentUpdate } from '../../utils/noteTabs';
 import {
@@ -247,7 +248,7 @@ export const inventoryAddEffect: EffectDef = {
           ? { targetSlotId: getFirstFreeSlot(ctx.widget.data.inventorySlots ?? [], items)?.id }
           : {},
       );
-      if (!copy) return { text: `No free slot for ${name}` };
+      if (!copy) return { text: ctx.widget.type === 'INVENTORY_GRID' ? `No room on the grid for ${name}` : `No free slot for ${name}` };
       return { data: { inventoryItems: copy.items }, text: `Added ${quantity !== 1 ? `${formatNumber(quantity)} × ` : ''}${name} from compendium${detail}` };
     }
     const index = items.findIndex((item) => sameName(item.name, name));
@@ -265,6 +266,11 @@ export const inventoryAddEffect: EffectDef = {
       const slot = getFirstFreeSlot(ctx.widget.data.inventorySlots ?? [], items);
       if (!slot) return { text: `No free slot for ${name}` };
       created.slotId = slot.id;
+    }
+    if (ctx.widget.type === 'INVENTORY_GRID') {
+      const placed = placeItemInGrid(items, created, getGridSize(ctx.widget.data));
+      if (!placed) return { text: `No room on the grid for ${name}` };
+      created = placed;
     }
     return { data: { inventoryItems: [...items, created] }, text: `Added ${quantity !== 1 ? `${formatNumber(quantity)} × ` : ''}${name}${detail}` };
   },

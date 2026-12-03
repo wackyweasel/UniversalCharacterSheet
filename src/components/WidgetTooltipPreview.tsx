@@ -30,6 +30,7 @@ import RollTableWidget from './widgets/RollTableWidget';
 import InitiativeTrackerWidget from './widgets/InitiativeTrackerWidget';
 import InventoryWidget from './widgets/InventoryWidget';
 import InventorySlotsWidget from './widgets/InventorySlotsWidget';
+import InventoryGridWidget from './widgets/InventoryGridWidget';
 import DeckWidget from './widgets/DeckWidget';
 import CardTableWidget from './widgets/CardTableWidget';
 import TimerWidget from './widgets/TimerWidget';
@@ -626,6 +627,43 @@ const PREVIEW_WIDGETS: Record<WidgetType, Widget> = {
       },
     },
   },
+  INVENTORY_GRID: {
+    id: 'preview-inventory-grid',
+    type: 'INVENTORY_GRID',
+    x: 0,
+    y: 0,
+    w: 220,
+    h: 180,
+    locked: true,
+    data: {
+      label: 'Inventory',
+      inventoryGridColumns: 4,
+      inventoryGridRows: 3,
+      inventoryItems: [
+        {
+          id: 'item-sword',
+          name: 'Sword',
+          shape: [{ x: 0, y: 0 }, { x: 0, y: 1 }],
+          gridPosition: { x: 0, y: 0 },
+          fields: [{ id: 'field-sword-notes', name: 'Notes', type: 'text', value: 'd6 damage' }],
+        },
+        {
+          id: 'item-ring',
+          name: 'Ring',
+          shape: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 0, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }],
+          gridPosition: { x: 1, y: 0 },
+          fields: [],
+        },
+        {
+          id: 'item-torch',
+          name: 'Torch',
+          gridPosition: { x: 2, y: 1 },
+          fields: [],
+        },
+      ],
+      inventoryDefaultFields: [],
+    },
+  },
   COMPENDIUM: {
     id: 'preview-compendium',
     type: 'COMPENDIUM',
@@ -890,6 +928,7 @@ export function renderWidget(widget: Widget) {
     case 'INVENTORY': return <InventoryWidget {...props} showFieldControls={false} interactive={false} />;
     case 'COMPENDIUM': return <InventoryWidget {...props} showFieldControls={false} interactive={false} />;
     case 'INVENTORY_SLOTS': return <InventorySlotsWidget {...props} showFieldControls={false} interactive={false} />;
+    case 'INVENTORY_GRID': return <InventoryGridWidget {...props} showFieldControls={false} interactive={false} />;
     case 'DECK': return <DeckWidget {...props} />;
     case 'DECK_OF_CARDS': return <CardTableWidget {...props} interactive={false} render3D={false} showControls previewOnly />;
     case 'TIMER': return <TimerWidget {...props} />;

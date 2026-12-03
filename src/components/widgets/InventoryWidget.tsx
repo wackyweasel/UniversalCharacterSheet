@@ -21,6 +21,7 @@ import { Tooltip } from '../Tooltip';
 import { SelectionActions } from './StructureDialogControls';
 import { WidgetEmptyState } from './WidgetPrimitives';
 import InventoryItemDialog from './InventoryItemDialog';
+import { ItemArt } from './ItemArt';
 import InventoryQuantityDialog from './InventoryQuantityDialog';
 import {
   describeInventoryItemChange,
@@ -246,6 +247,7 @@ function InventoryWidget({
               )}
               {!canInteract && <span className="col-start-1 row-start-1" />}
               <h3 className="col-start-2 row-start-1 flex min-w-0 items-center gap-1 self-center font-heading text-xs font-bold leading-3">
+                <ItemArt item={item} className="h-5 w-5" />
                 <ItemActivation item={item} widget={widget} canInteract={canInteract} />
                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                   <InlineFormulaText text={item.name} />

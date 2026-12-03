@@ -1,7 +1,7 @@
 {
   "name": "universal-character-sheet",
   "private": true,
-  "version": "1.21.0",
+  "version": "1.22.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
   "homepage": "https://wackyweasel.github.io/UniversalCharacterSheet",
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",
+    "@iconify-json/game-icons": "^1.2.4",
     "@tiptap/extension-color": "^3.27.4",
     "@tiptap/extension-text-style": "^3.27.4",
     "@tiptap/react": "^3.27.4",

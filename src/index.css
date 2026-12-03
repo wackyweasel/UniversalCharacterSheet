@@ -3396,8 +3396,22 @@ button.dice-result__die--selectable:hover {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     display: -webkit-box;
+    min-width: 0;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+
+  /* A skill's picture sits left of its name and takes the node's text color, so it flips with the unlocked state. */
+  .skill-tree__node-art {
+    flex-shrink: 0;
+    height: 24px;
+    margin-right: 6px;
+    width: 24px;
+  }
+
+  .skill-tree__node:has(.skill-tree__node-art) {
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .skill-tree__node--unlocked {
@@ -5829,6 +5843,87 @@ button.event-flow__line:hover {
 
 .inventory-slot--over .inventory-slot__count {
   color: rgb(220 38 38);
+}
+
+/* Grid inventory: squares, items made of squares, and the drop preview. */
+.inventory-grid {
+  border-radius: var(--border-radius);
+  transition: background-color 140ms ease;
+}
+
+.inventory-grid__cell {
+  background-color: color-mix(in srgb, var(--color-paper) 70%, var(--color-background));
+  background-image: var(--card-texture);
+  background-blend-mode: multiply;
+  border: 1px solid color-mix(in srgb, var(--color-border) 40%, transparent);
+  box-sizing: border-box;
+}
+
+.inventory-grid-item {
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.inventory-grid-item__cell {
+  border: 0 solid var(--color-border);
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: auto;
+  position: absolute;
+}
+
+.inventory-grid-item__cell--interactive {
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.inventory-grid-item__cell--interactive:active {
+  cursor: grabbing;
+}
+
+.inventory-grid-item__cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.inventory-grid-item[data-active='true'] .inventory-grid-item__cell {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+.inventory-grid__preview {
+  border-radius: 2px;
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 2;
+}
+
+.inventory-grid__preview--ok {
+  background: color-mix(in srgb, var(--color-accent) 32%, transparent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.inventory-grid__preview--blocked {
+  background: color-mix(in srgb, rgb(220 38 38) 30%, transparent);
+  outline: 2px solid rgb(220 38 38);
+  outline-offset: -2px;
+}
+
+.inventory-grid-item.inventory-item--drag-ghost {
+  background: transparent;
+  border: 0 !important;
+  box-shadow: none;
+  filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3));
+  overflow: visible;
+  position: fixed;
+}
+
+.inventory-item--drag-ghost .inventory-grid-item__cell {
+  pointer-events: none;
 }
 
 .inventory-slot__item {

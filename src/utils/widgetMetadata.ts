@@ -29,6 +29,7 @@ export const WIDGET_OPTIONS: WidgetOption[] = [
   { type: 'EVENT_BUTTON', label: 'Event button', category: 'Buttons', keywords: 'events trigger run action automation macro click press activate ability' },
   { type: 'INVENTORY', label: 'Inventory', category: 'Gear & Abilities', keywords: 'items equipment backpack hands horse encumbrance weight' },
   { type: 'INVENTORY_SLOTS', label: 'Equipment', category: 'Gear & Abilities', keywords: 'inventory slots gear equipped slots head torso hands rings amulet boots armor' },
+  { type: 'INVENTORY_GRID', label: 'Mausritter inventory', category: 'Gear & Abilities', keywords: 'grid inventory mausritter mouse items shapes tetris squares pack paws body slots spatial' },
   { type: 'WALLET', label: 'Wallet', category: 'Gear & Abilities', keywords: 'money coins currency gold silver copper cp sp gp purse funds' },
   { type: 'COMPENDIUM', label: 'Codex', category: 'Gear & Abilities', keywords: 'compendium entries cards spells talents skills abilities feats powers enemies monsters stat blocks bestiary reference collection catalog library' },
   { type: 'SKILL_TREE', label: 'Skill tree', category: 'Gear & Abilities', keywords: 'talents perks abilities upgrades advancement prerequisites unlock points progression' },

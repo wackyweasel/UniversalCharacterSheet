@@ -31,6 +31,7 @@ export type WidgetType =
   | 'INITIATIVE_TRACKER'
   | 'INVENTORY'
   | 'INVENTORY_SLOTS'
+  | 'INVENTORY_GRID'
   | 'COMPENDIUM'
   | 'DECK'
   | 'DECK_OF_CARDS'
@@ -212,14 +213,30 @@ export interface CompendiumTokenConfig {
   hpGmOnly?: boolean;
 }
 
+/** A square on a grid inventory, counted from the top left corner. */
+export interface InventoryGridCell {
+  x: number;
+  y: number;
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
   quantity?: number;
+  /** The squares the item covers on a grid inventory, relative to its top left corner. Empty squares inside the box are holes. Missing means one square. */
+  shape?: InventoryGridCell[];
+  /** Only set on items held by a grid inventory: where the top left corner of the item's box sits. */
+  gridPosition?: InventoryGridCell;
   /** Optional compressed data URL image for this entry/item (stripped from telemetry & image-excluded raw exports). */
   image?: string;
+  /** Optional Game Icons name (https://game-icons.net), drawn in the theme's ink color. An item has an icon or an image, not both. */
+  icon?: string;
+  /** Overrides the icon's color (a #rrggbb value). Missing means the theme's ink color. */
+  iconColor?: string;
   /** Rich text (HTML), shown collapsed on the item card. */
   description?: string;
+  /** Labels for filtering entries in the compendium panel. Only compendium entries carry them. */
+  tags?: string[];
   fields: InventoryItemField[];
   effects?: ItemEffect[];
   active?: boolean;
@@ -535,6 +552,11 @@ export interface SkillTreeNode {
   id: string;
   name: string;
   description?: string;
+  /** Optional picture shown on the skill: a Game Icons name or an uploaded image (not both). */
+  icon?: string;
+  /** Overrides the icon's color (a #rrggbb value). Missing means the theme's color. */
+  iconColor?: string;
+  image?: string;
   /** Points spent while the skill is unlocked. */
   cost: number;
   /** Ids of the skills that must be unlocked first. */
@@ -869,6 +891,9 @@ export interface WidgetData {
   inventorySlots?: InventorySlot[];
   /** Equipment widget: item cards show only the name until clicked. */
   inventorySlotsCollapseAttributes?: boolean;
+  /** Grid inventory size in squares. */
+  inventoryGridColumns?: number;
+  inventoryGridRows?: number;
   inventoryDefaultFields?: InventoryFieldTemplate[];
   /** Compendium section whose stat block is added to new items on top of inventoryDefaultFields. */
   inventoryCompendiumSectionId?: string;

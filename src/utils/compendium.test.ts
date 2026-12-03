@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { CompendiumSection, InventoryFieldTemplate, InventoryItem, Widget } from '../types';
 import {
   addCompendiumSection,
+  collectCompendiumTags,
+  compendiumItemHasTags,
   compendiumItemMatches,
   copyCompendiumData,
   copyCompendiumItemToWidgetData,
@@ -16,6 +18,7 @@ import {
   mergeCompendiumSections,
   moveCompendiumItem,
   replaceCompendiumSections,
+  normalizeTags,
   parseCompendiumImport,
   renameCompendiumSection,
   saveCompendiumItem,
@@ -174,6 +177,50 @@ describe('instantiateCompendiumItem', () => {
   });
 });
 
+describe('compendium tags', () => {
+  it('cleans tags: trims, collapses spaces, drops blanks and repeats ignoring case, and limits the count', () => {
+    expect(normalizeTags(['  Weapon ', 'weapon', '', 'Heavy   armor', 3, null])).toEqual(['Weapon', 'Heavy armor']);
+    expect(normalizeTags('nope')).toEqual([]);
+    expect(normalizeTags(Array.from({ length: 30 }, (_, index) => `t${index}`))).toHaveLength(12);
+    expect(normalizeTags(['x'.repeat(80)])[0]).toHaveLength(30);
+  });
+
+  it('lists each tag once with how many entries use it', () => {
+    const sections: CompendiumSection[] = [
+      { id: 'a', name: 'Gear', items: [createItem({ id: '1', tags: ['Weapon', 'Fire'] }), createItem({ id: '2', tags: ['weapon'] })] },
+      { id: 'b', name: 'Spells', items: [createItem({ id: '3', tags: ['Fire'] }), createItem({ id: '4' })] },
+    ];
+    expect(collectCompendiumTags(sections)).toEqual([{ tag: 'Fire', count: 2 }, { tag: 'Weapon', count: 2 }]);
+  });
+
+  it('filters entries that have every selected tag, ignoring case', () => {
+    const both = createItem({ tags: ['Weapon', 'Fire'] });
+    expect(compendiumItemHasTags(both, [])).toBe(true);
+    expect(compendiumItemHasTags(both, ['fire'])).toBe(true);
+    expect(compendiumItemHasTags(both, ['fire', 'weapon'])).toBe(true);
+    expect(compendiumItemHasTags(both, ['fire', 'armor'])).toBe(false);
+    expect(compendiumItemHasTags(createItem(), ['fire'])).toBe(false);
+  });
+
+  it('matches the search text against tags', () => {
+    expect(compendiumItemMatches(createItem({ tags: ['Cantrip'] }), 'cantri')).toBe(true);
+    expect(compendiumItemMatches(createItem(), 'cantri')).toBe(false);
+  });
+
+  it('round-trips through export and import, and cleans imported tags', () => {
+    const sections: CompendiumSection[] = [{ id: 'a', name: 'Gear', items: [createItem({ tags: ['Weapon', 'Fire'] })] }];
+    const parsed = parseCompendiumImport(serializeCompendium(sections));
+    expect(parsed.ok && parsed.sections[0].items[0].tags).toEqual(['Weapon', 'Fire']);
+    const messy = parseCompendiumImport(JSON.stringify([{ name: 'Loot', items: [{ name: 'Gem', tags: [' a ', 'A', 5] }, { name: 'Rock', tags: [] }] }]));
+    expect(messy.ok && messy.sections[0].items.map((item) => item.tags)).toEqual([['a'], undefined]);
+  });
+
+  it('leaves tags behind when an entry is copied into a widget', () => {
+    const copy = instantiateCompendiumItem(createItem({ tags: ['Weapon'] }), []);
+    expect('tags' in copy).toBe(false);
+  });
+});
+
 describe('compendium export and import', () => {
   const sections: CompendiumSection[] = [
     { id: 'a', name: 'Spells', items: [createItem()] },
@@ -195,6 +242,27 @@ describe('compendium export and import', () => {
     const parsed = parseCompendiumImport(JSON.stringify([{ name: 'Loot', items: [{ name: 'Gem' }] }]));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.sections[0].items[0].name).toBe('Gem');
+  });
+
+  it('keeps valid item icons, drops malformed ones, and prefers an uploaded image', () => {
+    const image = 'data:image/webp;base64,AAAA';
+    const parsed = parseCompendiumImport(JSON.stringify([{
+      name: 'Loot',
+      items: [
+        { name: 'Sword', icon: 'broadsword' },
+        { name: 'Bad', icon: '<img onerror=x>' },
+        { name: 'Both', icon: 'broadsword', image },
+      ],
+    }]));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const [sword, bad, both] = parsed.sections[0].items;
+    expect(sword.icon).toBe('broadsword');
+    expect(bad.icon).toBeUndefined();
+    expect(both).toMatchObject({ image });
+    expect(both.icon).toBeUndefined();
+    const roundTrip = parseCompendiumImport(serializeCompendium(parsed.sections, { excludeImages: true }));
+    expect(roundTrip.ok && roundTrip.sections[0].items.map((item) => item.icon)).toEqual(['broadsword', undefined, undefined]);
   });
 
   it('skips malformed entries and rejects invalid input', () => {

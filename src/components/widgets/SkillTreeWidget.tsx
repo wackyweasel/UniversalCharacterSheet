@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { InlineFormulaText } from '../InlineFormulaText';
 import { Tooltip } from '../Tooltip';
+import { ItemArt } from './ItemArt';
 import { CheckIcon, XIcon } from '../icons';
 import type { SkillTreeNode, Widget } from '../../types';
 import { useStore } from '../../store/useStore';
@@ -242,6 +243,7 @@ export default function SkillTreeWidget({ widget, mode, interactive = true }: Pr
             const className = `skill-tree__node ${NODE_STATUS_CLASS[status]} ${actionable ? 'skill-tree__node--actionable' : ''} ${selectedNode?.id === node.id ? 'skill-tree__node--selected' : ''}`;
             const content = (
               <>
+                {(node.icon || node.image) && <ItemArt item={node} fit="contain" className="skill-tree__node-art" />}
                 <span className="skill-tree__node-name"><InlineFormulaText text={name} /></span>
                 {status === 'unlocked' ? (
                   <span className="skill-tree__badge skill-tree__badge--check"><CheckIcon className="h-2.5 w-2.5" /></span>
@@ -292,7 +294,10 @@ export default function SkillTreeWidget({ widget, mode, interactive = true }: Pr
         return (
           <div className="skill-tree__details" data-touch-camera-ignore="true" onMouseDown={stopPropagation}>
             <div className="min-w-0 flex-1">
-              <div className="skill-tree__details-name"><InlineFormulaText text={selectedNode.name || 'Skill'} /></div>
+              <div className="skill-tree__details-name flex items-center gap-1.5">
+                {(selectedNode.icon || selectedNode.image) && <ItemArt item={selectedNode} fit="contain" className="h-7 w-7" />}
+                <InlineFormulaText text={selectedNode.name || 'Skill'} />
+              </div>
               {selectedNode.description && <div className="skill-tree__details-text"><InlineFormulaText text={selectedNode.description} /></div>}
               {hint && <div className="skill-tree__details-hint">{hint}</div>}
             </div>

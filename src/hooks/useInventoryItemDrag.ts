@@ -1,9 +1,17 @@
 import { useEffect, useRef } from 'react';
-import type { InventoryItem, Widget } from '../types';
+import type { InventoryGridCell, InventoryItem, Widget } from '../types';
 import { useStore } from '../store/useStore';
 import { useCompendiumPanelStore } from '../store/useCompendiumPanelStore';
 import { addTimelineEvent } from '../store/useTimelineStore';
 import { useTouchCameraPinchCancellation } from './useTouchCamera';
+import {
+  clearGridDropPreview,
+  getCenterGrabOffset,
+  getGrabOffsetOnGrid,
+  GRID_SELECTOR,
+  resolveGridDrop,
+  showGridDropPreview,
+} from './inventoryGridDrop';
 
 const ROW_SELECTOR = '[data-inventory-item-row="true"]';
 const ZONE_SELECTOR = '[data-inventory-drop-zone="true"]';
@@ -18,9 +26,13 @@ type DragTarget =
   | {
       kind: 'widget';
       widgetId: string;
-      /** Position in the target list. Unused when dropping on a slot. */
+      /** Position in the target list. Unused when dropping on a slot or a grid. */
       index: number;
       slotId?: string;
+      /** Dropping on a grid inventory: the square the item's top left corner lands on. */
+      cell?: InventoryGridCell;
+      /** The item does not fit on the grid at that square. */
+      blocked?: boolean;
     }
   | {
       kind: 'compendium';
@@ -44,6 +56,8 @@ interface ActiveDrag {
   scaleY: number;
   didMove: boolean;
   target: DragTarget | null;
+  /** The square of the item's box that is held, so a grid drop lines up with the pointer. */
+  grabOffset: InventoryGridCell;
 }
 
 function findInventoryWidget(widgetId: string): Widget | undefined {
@@ -59,9 +73,9 @@ function defaultWidgetLabel(widget: Widget | undefined): string {
 }
 
 /**
- * Pointer-driven drag and drop of inventory items, shared by the list and slots widgets.
- * Items can be dropped on any list (`data-inventory-drop-zone`) or slot (`data-inventory-slot-drop`)
- * of any inventory widget on the sheet.
+ * Pointer-driven drag and drop of inventory items, shared by the list, slots and grid widgets.
+ * Items can be dropped on any list (`data-inventory-drop-zone`), slot (`data-inventory-slot-drop`)
+ * or grid (`data-inventory-grid-drop`) of any inventory widget on the sheet.
  */
 export function useInventoryItemDrag({
   widget,
@@ -79,10 +93,16 @@ export function useInventoryItemDrag({
   const activeDropZoneRef = useRef<HTMLElement | null>(null);
   const expandedDropZoneRef = useRef<HTMLElement | null>(null);
 
-  const moveItemWithTimeline = (targetWidgetId: string, itemId: string, targetIndex: number, targetSlotId?: string) => {
+  const moveItemWithTimeline = (
+    targetWidgetId: string,
+    itemId: string,
+    targetIndex: number,
+    targetSlotId?: string,
+    targetCell?: InventoryGridCell,
+  ) => {
     const item = items.find((entry) => entry.id === itemId);
     const previousIndex = items.findIndex((entry) => entry.id === itemId);
-    moveInventoryItem({ sourceWidgetId: widget.id, targetWidgetId, itemId, targetIndex, targetSlotId });
+    moveInventoryItem({ sourceWidgetId: widget.id, targetWidgetId, itemId, targetIndex, targetSlotId, targetCell });
     if (!item) return;
 
     const targetWidget = findInventoryWidget(targetWidgetId);
@@ -91,7 +111,16 @@ export function useInventoryItemDrag({
     if (nextIndex < 0) return;
     const sourceLabel = defaultWidgetLabel(widget);
 
-    if (targetSlotId !== undefined) {
+    if (targetCell !== undefined) {
+      // A refused move leaves the very same item object in the store.
+      if (targetWidgetId === widget.id && targetItems[nextIndex] === item) return;
+      addTimelineEvent(
+        sourceLabel,
+        widget.type,
+        targetWidgetId === widget.id ? `Moved ${item.name}` : `Moved ${item.name} to ${defaultWidgetLabel(targetWidget)}`,
+        '🐭',
+      );
+    } else if (targetSlotId !== undefined) {
       if (targetWidgetId === widget.id && item.slotId === targetSlotId) return;
       const slotName = targetWidget?.data.inventorySlots?.find((slot) => slot.id === targetSlotId)?.name || 'a slot';
       const fromSlot = widget.data.inventorySlots?.find((slot) => slot.id === item.slotId)?.name;
@@ -123,6 +152,7 @@ export function useInventoryItemDrag({
       activeDropZoneRef.current.classList.remove('inventory-drop-zone--active', 'compendium-section--drop-active');
       activeDropZoneRef.current = null;
     }
+    clearGridDropPreview();
   };
 
   const shiftItem = (element: HTMLElement, viewportOffsetY: number) => {
@@ -173,6 +203,18 @@ export function useInventoryItemDrag({
     const draggedHeight = drag.sourceElement.getBoundingClientRect().height;
     const sourceGap = parseFloat(getComputedStyle(drag.sourceZone).rowGap || '0') || 0;
 
+    if (target.cell !== undefined) {
+      const targetGrid = Array.from(document.querySelectorAll<HTMLElement>(GRID_SELECTOR))
+        .find((grid) => grid.dataset.inventoryWidgetId === target.widgetId);
+      if (!targetGrid) return;
+      setActiveDropZone(targetGrid);
+      showGridDropPreview(targetGrid, drag.item, { widgetId: target.widgetId, cell: target.cell, valid: !target.blocked });
+      // Leaving a list for a grid closes the gap the item leaves behind.
+      if (drag.sourceZone.matches(ZONE_SELECTOR) && !target.blocked) {
+        sourceRows.slice(drag.sourceIndex + 1).forEach((element) => shiftItem(element, -(draggedHeight + sourceGap)));
+      }
+      return;
+    }
     if (target.slotId !== undefined) {
       const targetSlot = Array.from(document.querySelectorAll<HTMLElement>(SLOT_SELECTOR))
         .find((slot) => slot.dataset.inventoryWidgetId === target.widgetId && slot.dataset.inventorySlotId === target.slotId);
@@ -290,6 +332,16 @@ export function useInventoryItemDrag({
         return { kind: 'widget', widgetId: slot.dataset.inventoryWidgetId, index: 0, slotId: slot.dataset.inventorySlotId };
       }
 
+      const gridEl = hit.closest<HTMLElement>(GRID_SELECTOR);
+      if (gridEl?.dataset.inventoryWidgetId) {
+        const targetWidget = findInventoryWidget(gridEl.dataset.inventoryWidgetId);
+        const drag = dragRef.current;
+        if (!targetWidget || targetWidget.locked || !drag) return null;
+        const drop = resolveGridDrop(gridEl, targetWidget, drag.item, drag.grabOffset, clientX, clientY);
+        if (!drop) return null;
+        return { kind: 'widget', widgetId: targetWidget.id, index: 0, cell: drop.cell, blocked: !drop.valid };
+      }
+
       const zone = hit.closest<HTMLElement>(ZONE_SELECTOR);
       if (zone?.dataset.inventoryWidgetId) {
         const targetWidget = findInventoryWidget(zone.dataset.inventoryWidgetId);
@@ -346,9 +398,9 @@ export function useInventoryItemDrag({
             if (ghostRect) previousCompendiumRects.set(added.entry.id, ghostRect);
             animateToCommittedPositions(COMPENDIUM_ROW_SELECTOR, 'compendiumEntryId', previousCompendiumRects);
           }
-        } else {
+        } else if (!drag.target.blocked) {
           if (ghostRect) previousWidgetRects.set(drag.item.id, ghostRect);
-          moveItemWithTimeline(drag.target.widgetId, drag.item.id, drag.target.index, drag.target.slotId);
+          moveItemWithTimeline(drag.target.widgetId, drag.item.id, drag.target.index, drag.target.slotId, drag.target.cell);
           animateToCommittedPositions(ROW_SELECTOR, 'inventoryItemId', previousWidgetRects);
         }
       }
@@ -388,11 +440,13 @@ export function useInventoryItemDrag({
   const startDrag = (item: InventoryItem, event: React.PointerEvent<HTMLElement>) => {
     if (!canInteract || event.button !== 0) return;
     const sourceElement = event.currentTarget.closest<HTMLElement>(ROW_SELECTOR);
-    const sourceZone = sourceElement?.closest<HTMLElement>(`${ZONE_SELECTOR}, ${SLOT_SELECTOR}`);
+    const sourceZone = sourceElement?.closest<HTMLElement>(`${ZONE_SELECTOR}, ${SLOT_SELECTOR}, ${GRID_SELECTOR}`);
     if (!sourceElement || !sourceZone) return;
     const sourceRows = Array.from(sourceZone.querySelectorAll<HTMLElement>(ROW_SELECTOR));
     const sourceIndex = sourceRows.indexOf(sourceElement);
     const sourceRect = sourceElement.getBoundingClientRect();
+    const grabOffset = (sourceZone.matches(GRID_SELECTOR) ? getGrabOffsetOnGrid(sourceElement, event.clientX, event.clientY) : null)
+      ?? getCenterGrabOffset(item);
     event.preventDefault();
     event.stopPropagation();
     removeDragListenersRef.current?.();
@@ -410,6 +464,7 @@ export function useInventoryItemDrag({
       scaleY: sourceElement.offsetHeight > 0 ? sourceRect.height / sourceElement.offsetHeight : 1,
       didMove: false,
       target: null,
+      grabOffset,
     };
     const onMove = (pointerEvent: PointerEvent) => handleDragMove(pointerEvent);
     const onUp = (pointerEvent: PointerEvent) => finishDrag(pointerEvent.pointerId);

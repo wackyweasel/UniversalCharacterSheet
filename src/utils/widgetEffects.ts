@@ -29,6 +29,7 @@ export function getWidgetEffectSources(widget: Widget, values?: Character['itemE
   switch (widget.type) {
     case 'INVENTORY':
     case 'INVENTORY_SLOTS':
+    case 'INVENTORY_GRID':
     case 'COMPENDIUM':
       add('inventoryItems', data.inventoryItems ?? [], (index) => data.inventoryItems![index].active === true, 'Bonuses and penalties while this item is active.');
       break;

@@ -4,7 +4,7 @@ import { remapInventoryItemTarget } from './inventory';
 import { getWidgetEffectSources, mapWidgetEffects } from './widgetEffects';
 
 export const isItemWidget = (widget: Pick<Widget, 'type'>) => (
-  widget.type === 'INVENTORY' || widget.type === 'INVENTORY_SLOTS' || widget.type === 'COMPENDIUM'
+  widget.type === 'INVENTORY' || widget.type === 'INVENTORY_SLOTS' || widget.type === 'INVENTORY_GRID' || widget.type === 'COMPENDIUM'
 );
 
 export function getAutoActivateItems(widget: Pick<Widget, 'type' | 'data'>): boolean {

@@ -37,6 +37,7 @@ import {
   InitiativeTrackerEditor,
   InventoryEditor,
   InventorySlotsEditor,
+  InventoryGridEditor,
   DeckEditor,
   CardTableEditor,
   TimerEditor,
@@ -80,6 +81,7 @@ import RollTableWidget from './widgets/RollTableWidget';
 import InitiativeTrackerWidget from './widgets/InitiativeTrackerWidget';
 import InventoryWidget from './widgets/InventoryWidget';
 import InventorySlotsWidget from './widgets/InventorySlotsWidget';
+import InventoryGridWidget from './widgets/InventoryGridWidget';
 import DeckWidget from './widgets/DeckWidget';
 import CardTableWidget from './widgets/CardTableWidget';
 import TimerWidget from './widgets/TimerWidget';
@@ -129,6 +131,7 @@ function getWidgetTitle(type: WidgetType): string {
     'INITIATIVE_TRACKER': 'Initiative Tracker',
     'INVENTORY': 'Inventory',
     'INVENTORY_SLOTS': 'Equipment',
+    'INVENTORY_GRID': 'Mausritter Inventory',
     'COMPENDIUM': 'Codex',
     'DECK': 'Legacy Deck of Cards',
     'DECK_OF_CARDS': 'Deck of Cards',
@@ -242,6 +245,7 @@ export default function WidgetEditModal({ widget, onClose }: Props) {
       case 'INVENTORY': return <InventoryEditor {...editorProps} />;
       case 'COMPENDIUM': return <InventoryEditor {...editorProps} />;
       case 'INVENTORY_SLOTS': return <InventorySlotsEditor {...editorProps} />;
+      case 'INVENTORY_GRID': return <InventoryGridEditor {...editorProps} />;
       case 'DECK': return <DeckEditor {...editorProps} />;
       case 'DECK_OF_CARDS': return <CardTableEditor {...editorProps} />;
       case 'TIMER': return <TimerEditor {...editorProps} />;
@@ -308,6 +312,7 @@ export default function WidgetEditModal({ widget, onClose }: Props) {
       case 'INVENTORY': return <InventoryWidget {...props} />;
       case 'COMPENDIUM': return <InventoryWidget {...props} />;
       case 'INVENTORY_SLOTS': return <InventorySlotsWidget {...props} />;
+      case 'INVENTORY_GRID': return <InventoryGridWidget {...props} />;
       case 'DECK': return <DeckWidget {...props} />;
       case 'DECK_OF_CARDS': return <CardTableWidget {...props} interactive={false} render3D={false} showControls previewOnly />;
       case 'TIMER': return <TimerWidget {...props} />;

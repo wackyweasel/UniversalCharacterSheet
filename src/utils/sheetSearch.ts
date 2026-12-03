@@ -140,6 +140,7 @@ function getSearchSegments(widget: Widget): SheetSearchSegment[] {
       break;
     case 'INVENTORY':
     case 'INVENTORY_SLOTS':
+    case 'INVENTORY_GRID':
     case 'COMPENDIUM':
       data.inventorySlots?.forEach((slot) => add('Inventory slot', slot.name));
       data.inventoryItems?.forEach((item) => {

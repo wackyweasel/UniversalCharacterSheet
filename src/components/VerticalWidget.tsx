@@ -38,6 +38,7 @@ import RollTableWidget from './widgets/RollTableWidget';
 import InitiativeTrackerWidget from './widgets/InitiativeTrackerWidget';
 import InventoryWidget from './widgets/InventoryWidget';
 import InventorySlotsWidget from './widgets/InventorySlotsWidget';
+import InventoryGridWidget from './widgets/InventoryGridWidget';
 import DeckWidget from './widgets/DeckWidget';
 import CardTableWidget from './widgets/CardTableWidget';
 import TimerWidget from './widgets/TimerWidget';
@@ -73,6 +74,7 @@ const WIDGETS_WITH_HEADER_CONTROLS = new Set<WidgetType>([
   'SPELL_SLOT',
   'INITIATIVE_TRACKER',
   'INVENTORY',
+  'INVENTORY_GRID',
   'COMPENDIUM',
 ]);
 
@@ -208,6 +210,7 @@ export default function VerticalWidget({
       case 'INVENTORY': return <InventoryWidget {...props} />;
       case 'COMPENDIUM': return <InventoryWidget {...props} />;
       case 'INVENTORY_SLOTS': return <InventorySlotsWidget {...props} />;
+      case 'INVENTORY_GRID': return <InventoryGridWidget {...props} />;
       case 'DECK': return <DeckWidget {...props} />;
       case 'DECK_OF_CARDS': return <CardTableWidget {...props} interactive showControls />;
       case 'TIMER': return <TimerWidget {...props} />;
