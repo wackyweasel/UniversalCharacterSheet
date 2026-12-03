@@ -22,6 +22,7 @@ import {
   DiceRollerEditor,
   DiceTrayEditor,
   SpellSlotEditor,
+  ActionsEditor,
   ImageEditor,
   PoolEditor,
   ToggleEditor,
@@ -61,6 +62,7 @@ import HealthBarWidget from './widgets/HealthBarWidget';
 import DiceRollerWidget from './widgets/DiceRollerWidget';
 import DiceTrayWidget from './widgets/DiceTrayWidget';
 import SpellSlotWidget from './widgets/SpellSlotWidget';
+import ActionsWidget from './widgets/ActionsWidget';
 import ImageWidget from './widgets/ImageWidget';
 import PoolWidget from './widgets/PoolWidget';
 import ConditionWidget from './widgets/ConditionWidget';
@@ -108,6 +110,7 @@ function getWidgetTitle(type: WidgetType): string {
     'DICE_ROLLER': 'Dice Roller',
     'DICE_TRAY': 'Dice Tray',
     'SPELL_SLOT': 'Spell Slots',
+    'ACTIONS': 'Actions',
     'IMAGE': 'Image',
     'POOL': 'Resource Pool',
     'TOGGLE': 'Switch',
@@ -219,6 +222,7 @@ export default function WidgetEditModal({ widget, onClose }: Props) {
       case 'DICE_ROLLER': return <DiceRollerEditor {...editorProps} />;
       case 'DICE_TRAY': return <DiceTrayEditor {...editorProps} />;
       case 'SPELL_SLOT': return <SpellSlotEditor {...editorProps} />;
+      case 'ACTIONS': return <ActionsEditor {...editorProps} />;
       case 'IMAGE': return <ImageEditor {...editorProps} />;
       case 'POOL': return <PoolEditor {...editorProps} />;
       case 'TOGGLE': return <ToggleEditor {...editorProps} />;
@@ -284,6 +288,7 @@ export default function WidgetEditModal({ widget, onClose }: Props) {
       case 'DICE_ROLLER': return <DiceRollerWidget {...props} interactive={false} />;
       case 'DICE_TRAY': return <DiceTrayWidget {...props} interactive={false} />;
       case 'SPELL_SLOT': return <SpellSlotWidget {...props} />;
+      case 'ACTIONS': return <ActionsWidget {...props} interactive={false} />;
       case 'IMAGE': return <ImageWidget {...props} showUploadControl={false} />;
       case 'POOL': return <PoolWidget {...props} />;
       case 'TOGGLE': return <ToggleWidget {...props} interactive={false} />;

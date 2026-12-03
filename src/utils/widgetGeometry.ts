@@ -43,6 +43,7 @@ const MIN_WIDGET_DIMENSIONS: Record<WidgetType, { width: number; height: number 
   'SKILL_TREE': { width: 120, height: 80 },
   'DICE_POOL': { width: 130, height: 70 },
   'CALENDAR': { width: 180, height: 140 },
+  'ACTIONS': { width: 80, height: 50 },
 };
 
 export function getMinWidgetDimensions(type: WidgetType): { width: number; height: number } {

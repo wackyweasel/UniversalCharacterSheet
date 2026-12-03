@@ -11,6 +11,7 @@ import {
   describeCompendiumImport,
   describeCompendiumReplace,
   getCompendiumSections,
+  getWidgetItemTemplates,
   instantiateCompendiumItem,
   mergeCompendiumSections,
   moveCompendiumItem,
@@ -396,6 +397,30 @@ describe('createCompendiumEntryFromItem and positional saveCompendiumItem', () =
     let character = saveCompendiumItem(empty, 'default-gear', createItem({ id: 'g1', name: 'Rope' }));
     character = saveCompendiumItem(character, 'default-gear', createItem({ id: 'g2', name: 'Torch' }), 'g1');
     expect(getCompendiumSections(character)[0].items.map((item) => item.name)).toEqual(['Torch', 'Rope']);
+  });
+});
+
+describe('getWidgetItemTemplates', () => {
+  const widgetTemplates: InventoryFieldTemplate[] = [{ id: 'w-level', name: 'Level', type: 'number', defaultValue: 1 }];
+
+  it('adds the linked section stat block after the widget attributes without duplicating names', () => {
+    let character = addCompendiumSection(empty, { id: 'sec-spells', name: 'Spells' });
+    character = updateCompendiumSectionTemplate(character, 'sec-spells', {
+      defaultFields: [
+        { id: 's-level', name: 'level', type: 'number', defaultValue: 0 },
+        { id: 's-range', name: 'Range', type: 'text', defaultValue: '' },
+      ],
+    });
+
+    const templates = getWidgetItemTemplates(widgetTemplates, character, 'sec-spells');
+    expect(templates.map((template) => template.id)).toEqual(['w-level', 's-range']);
+  });
+
+  it('returns the widget attributes unchanged without a usable link', () => {
+    const character = addCompendiumSection(empty, { id: 'sec-spells', name: 'Spells' });
+    expect(getWidgetItemTemplates(widgetTemplates, character, undefined)).toBe(widgetTemplates);
+    expect(getWidgetItemTemplates(widgetTemplates, character, 'sec-spells')).toBe(widgetTemplates);
+    expect(getWidgetItemTemplates(widgetTemplates, character, 'missing')).toBe(widgetTemplates);
   });
 });
 

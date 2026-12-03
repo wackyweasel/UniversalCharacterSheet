@@ -1,7 +1,8 @@
 import { Character, Widget, WidgetData, NumberItem, DisplayNumber, PoolResource, InitiativeParticipant, DiceGroup, TableRow, TableColumnSettings, TableRowSettings, ToggleItem, TimedEffect, CheckboxItem, MixedField, InventoryItemField, RollTableItem } from '../types';
-import { DEFAULT_MODIFIER_RANGES, getModifierForValue } from './modifierRanges';
+import { DEFAULT_MODIFIER_RANGES, getModifierForValue, SECONDARY_PRIMARY_LABEL } from './modifierRanges';
 import type { CharacterVariable, DicePoolComponent, ExperienceLevel, NumericTargetCollection, NumericTargetReference, ProgressClockItem, TableMerge, TrackThreshold } from '../types';
 import { getClockSegments, getClockValue } from './progressClock';
+import { getActionMax, getActionsLeft } from './actions';
 import { DEFAULT_VARIABLE_GROUP_NAME, getVariableGroupNames } from './variableGroups';
 import { clampTrackValue, getTrackBounds, getTrackDerivedValue } from './thresholdTrack';
 import { getExperienceDerivedValue, normalizeXp } from './experienceLevel';
@@ -129,6 +130,11 @@ export function collectLabels(character: Character): FormulaLabels {
 
       for (const component of data.dicePoolComponents ?? []) {
         if (component.diceLabel) labels[component.diceLabel] = effective('dice', 'dicePoolComponents', component.id) ?? normalizeDiceCount(component.dice);
+      }
+
+      for (const action of data.actionTypes ?? []) {
+        if (action.maxLabel) labels[action.maxLabel] = effective('max', 'actionTypes', action.id) ?? getActionMax(action.max);
+        if (action.currentLabel) labels[action.currentLabel] = effective('current', 'actionTypes', action.id) ?? getActionsLeft(action);
       }
 
       if (data.poolResources) {
@@ -1274,6 +1280,9 @@ function detectFormulaChanges(oldWidget: Widget, newWidget: Widget, sheetName: s
   checkArrayChanges(oldWidget.data.mixedFields, newWidget.data.mixedFields, 'current', 'currentFormula', 'name');
   checkArrayChanges(oldWidget.data.mixedFields, newWidget.data.mixedFields, 'max', 'maxFormula', 'name');
 
+  checkArrayChanges(oldWidget.data.actionTypes, newWidget.data.actionTypes, 'max', 'maxFormula', 'name');
+  checkArrayChanges(oldWidget.data.actionTypes, newWidget.data.actionTypes, 'current', 'currentFormula', 'name');
+
   // Pool resources: check max and current separately
   if (oldWidget.data.poolResources && newWidget.data.poolResources) {
     for (let i = 0; i < Math.min(oldWidget.data.poolResources.length, newWidget.data.poolResources.length); i++) {
@@ -1571,7 +1580,9 @@ function resolveWidgetFormulas(widget: Widget, labels: FormulaLabels, effectValu
       }
       if (widget.data.secondaryDisplayAutoCompute) {
         const primary = item.valueFormula ? effectState('value', 'displayNumbers', item.id)?.effective ?? updatedItem.value : updatedItem.value;
-        const modifier = getModifierForValue(primary, widget.data.secondaryDisplayModifierRanges ?? DEFAULT_MODIFIER_RANGES) ?? 0;
+        const modifier = widget.data.secondaryDisplayAutoMode === 'formula'
+          ? evaluateFormula(widget.data.secondaryDisplayFormula ?? '', { ...labels, [SECONDARY_PRIMARY_LABEL]: primary }) ?? 0
+          : getModifierForValue(primary, widget.data.secondaryDisplayModifierRanges ?? DEFAULT_MODIFIER_RANGES) ?? 0;
         if (modifier !== item.secondaryValue) {
           updatedItem = { ...updatedItem, secondaryValue: modifier };
         }
@@ -1646,6 +1657,26 @@ function resolveWidgetFormulas(widget: Widget, labels: FormulaLabels, effectValu
     if (dicePoolComponents.some((component, index) => component !== widget.data.dicePoolComponents![index])) {
       changed = true;
       updates.dicePoolComponents = dicePoolComponents;
+    }
+  }
+
+  if (widget.data.actionTypes) {
+    const actionTypes = widget.data.actionTypes.map((action) => {
+      let next = action;
+      for (const field of ['max', 'current'] as const) {
+        const formula = action[`${field}Formula`];
+        if (!formula) continue;
+        const computed = evaluateFormula(formula, labels);
+        if (computed === null) continue;
+        const value = controlled(field, 'actionTypes', action.id) ? computed
+          : field === 'max' ? getActionMax(computed) : getActionsLeft({ max: getActionMax(next.max), current: computed });
+        if (value !== next[field]) next = { ...next, [field]: value };
+      }
+      return next;
+    });
+    if (actionTypes.some((action, index) => action !== widget.data.actionTypes![index])) {
+      changed = true;
+      updates.actionTypes = actionTypes;
     }
   }
 
@@ -2005,6 +2036,11 @@ export function getAvailableLabels(character: Character): { label: string; value
         }
       }
 
+      for (const action of data.actionTypes ?? []) {
+        if (action.maxLabel) result.push({ label: action.maxLabel, value: getActionMax(action.max), widgetLabel, sheetName: sheet.name });
+        if (action.currentLabel) result.push({ label: action.currentLabel, value: getActionsLeft(action), widgetLabel, sheetName: sheet.name });
+      }
+
       for (const clock of data.clockItems ?? []) {
         if (clock.segmentsLabel) result.push({ label: clock.segmentsLabel, value: getClockSegments(clock.segments), widgetLabel, sheetName: sheet.name });
         if (clock.valueLabel) result.push({ label: clock.valueLabel, value: getClockValue(clock.value, clock.segments), widgetLabel, sheetName: sheet.name });
@@ -2239,6 +2275,10 @@ export function buildDependencyGraph(character: Character): Record<string, strin
           if (item.secondaryValueLabel && item.secondaryValueFormula && !data.secondaryDisplayAutoCompute) {
             graph[item.secondaryValueLabel] = extractFormulaRefs(item.secondaryValueFormula, labels);
           }
+          if (item.secondaryValueLabel && data.secondaryDisplayAutoCompute && data.secondaryDisplayAutoMode === 'formula' && data.secondaryDisplayFormula) {
+            const refs = extractFormulaRefs(data.secondaryDisplayFormula, labels).filter(ref => ref !== SECONDARY_PRIMARY_LABEL);
+            graph[item.secondaryValueLabel] = item.valueLabel ? [...refs, item.valueLabel] : refs;
+          }
         }
       }
 
@@ -2260,11 +2300,14 @@ export function buildDependencyGraph(character: Character): Record<string, strin
         if (component.diceLabel && component.diceFormula) graph[component.diceLabel] = extractFormulaRefs(component.diceFormula, labels);
       }
 
-      if (data.poolResources) {
-        for (const res of data.poolResources as PoolResource[]) {
-          if (res.maxLabel && res.maxFormula) graph[res.maxLabel] = extractFormulaRefs(res.maxFormula, labels);
-          if (res.currentLabel && res.currentFormula) graph[res.currentLabel] = extractFormulaRefs(res.currentFormula, labels);
-        }
+      for (const res of data.poolResources ?? []) {
+        if (res.maxLabel && res.maxFormula) graph[res.maxLabel] = extractFormulaRefs(res.maxFormula, labels);
+        if (res.currentLabel && res.currentFormula) graph[res.currentLabel] = extractFormulaRefs(res.currentFormula, labels);
+      }
+
+      for (const action of data.actionTypes ?? []) {
+        if (action.maxLabel && action.maxFormula) graph[action.maxLabel] = extractFormulaRefs(action.maxFormula, labels);
+        if (action.currentLabel && action.currentFormula) graph[action.currentLabel] = extractFormulaRefs(action.currentFormula, labels);
       }
 
       if (data.mixedFields) {

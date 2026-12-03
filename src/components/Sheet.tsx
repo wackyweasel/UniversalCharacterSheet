@@ -41,7 +41,8 @@ import WorkspaceToggleGroup from './WorkspaceToggleGroup';
 import SheetToolbar from './SheetToolbar';
 import PrintToolbar from './PrintToolbar';
 import { Tooltip } from './Tooltip';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Pencil, PencilOff } from 'lucide-react';
+import { useSheetSettingsStore } from '../store/useSheetSettingsStore';
 import { MenuIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, TrashIcon, CheckIcon, MinusIcon, PlusIcon, ArrowUpDownIcon, GripVerticalIcon } from './icons';
 const MIN_CANVAS_SCALE = 0.1;
 const MAX_CANVAS_SCALE = 5;
@@ -509,6 +510,8 @@ export default function Sheet() {
   // Mobile menu state for grid mode
   const [gridMenuOpen, setGridMenuOpen] = useState(false);
   const [attachmentControlsVisible, setAttachmentControlsVisible] = useState(true);
+  const layoutLocked = useSheetSettingsStore((state) => state.layoutLocked);
+  const setLayoutLocked = useSheetSettingsStore((state) => state.setLayoutLocked);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [paperFormatDropdownOpen, setPaperFormatDropdownOpen] = useState(false);
   const paperFormatDropdownRef = useRef<HTMLDivElement>(null);
@@ -1249,7 +1252,8 @@ export default function Sheet() {
     const compactToolbar = window.innerWidth < 480;
     const needsAddButtonInMenu = compactToolbar && (needsAddWidgetButton || needsTemplateToolboxButton);
 
-    if (needsAddButtonInMenu || (compactToolbar && needsThemeButton) || isCurrentTutorialStep('various-print-mode')) {
+    // Change Theme always lives in the menu.
+    if (needsAddButtonInMenu || needsThemeButton || isCurrentTutorialStep('various-print-mode')) {
       setGridMenuOpen(true);
     }
   }, [tutorialStep]);
@@ -2017,7 +2021,7 @@ export default function Sheet() {
           {mode !== 'print' && activeSheetId && <LiveCursors sheetId={activeSheetId} />}
 
           {/* Attachment buttons for the selected widget */}
-          {mode !== 'print' && attachmentControlsVisible && (
+          {mode !== 'print' && attachmentControlsVisible && !layoutLocked && (
             <AttachmentButtons 
               widgets={activeSheetWidgets} 
               scale={scale}
@@ -2779,6 +2783,17 @@ export default function Sheet() {
             disabled={viewLocked}
           >
             Fit
+          </button>
+        </Tooltip>
+        <Tooltip content={layoutLocked ? 'Unlock layout (allow editing, moving and resizing widgets)' : 'Lock layout (hide edit buttons, disable moving, resizing and attaching)'}>
+          <button
+            type="button"
+            className={`canvas-zoom-button ${layoutLocked ? 'canvas-zoom-button--active' : ''}`}
+            onClick={() => setLayoutLocked(!layoutLocked)}
+            aria-label={layoutLocked ? 'Unlock layout' : 'Lock layout'}
+            aria-pressed={layoutLocked}
+          >
+            {layoutLocked ? <PencilOff className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
           </button>
         </Tooltip>
       </div>

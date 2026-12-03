@@ -358,6 +358,18 @@ export function CardTableEditor({ widget, updateData }: EditorProps) {
             />
             Show grab-all button
           </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-theme-ink">
+            <input
+              type="checkbox"
+              checked={widget.data.cardTableShowActions ?? true}
+              onChange={(event) => updateData({ cardTableShowActions: event.target.checked })}
+              className="h-4 w-4 flex-none accent-theme-accent"
+            />
+            Show Shuffle, Inspect and Reset buttons
+          </label>
+          <p className="text-[11px] leading-4 text-theme-muted">
+            Right-click (or press and hold on touch devices) the deck to use these from a menu.
+          </p>
         </div>
       </CollapsibleSection>
 

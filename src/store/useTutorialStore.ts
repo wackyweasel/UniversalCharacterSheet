@@ -220,7 +220,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: THEME_TUTORIAL_START_ID,
     title: 'Open Themes',
     message: 'This tutorial starts with a complete character sheet. Click Change Theme to open the theme panel.',
-    targetSelector: '[data-tutorial="theme-button"], [data-tutorial="theme-button-mobile"]',
+    targetSelector: '[data-tutorial="theme-button-mobile"]',
     position: 'bottom',
     page: 'sheet',
   },

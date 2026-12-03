@@ -5,6 +5,7 @@ import type { CardTableCard, CardTableRestorePosition, Widget } from '../../type
 import { useStore } from '../../store/useStore';
 import { addTimelineEvent } from '../../store/useTimelineStore';
 import { emitWidgetAction } from '../../events/runtime';
+import ActionContextMenu from '../ActionContextMenu';
 import { getCardOriginBackDesign, getCardTableBackDesign, getCardTableCards, getCardTableContentLayout, getCardTableDiscardedCards } from '../../utils/cardTable';
 import {
   getCardDeckRegistrations,
@@ -17,6 +18,9 @@ import CardDeckInspectDialog from '../card-table/CardDeckInspectDialog';
 import CardDeckDiscardDialog from '../card-table/CardDeckDiscardDialog';
 import { EyeIcon, HandIcon, LayersIcon, ResetIcon, ShuffleIcon } from '../icons';
 import { Tooltip } from '../Tooltip';
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
 
 interface Props {
   widget: Widget;
@@ -46,11 +50,14 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
   const [cardDeckControlsLayer, setCardDeckControlsLayer] = useState<HTMLElement | null>(null);
   const [inspectOpen, setInspectOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+  const longPress = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const { label } = widget.data;
   const cards = getCardTableCards(widget.data);
   const discardedCards = getCardTableDiscardedCards(widget.data);
   const showDiscardPile = widget.data.cardTableShowDiscard ?? true;
   const showGrabAll = widget.data.cardTableShowGrabAll ?? true;
+  const showActions = widget.data.cardTableShowActions ?? true;
   const showCardCount = widget.data.hideCardCount !== true && widget.data.showCardCount !== false;
   const backDesign = getCardTableBackDesign(widget.data);
   const topCard = cards[0];
@@ -175,6 +182,56 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
   }, [backDesign, canInteract, cards, discardAllCardTableCards, discardCardTableCard, label, mode, moveAllCardTableCards, moveCardTableCard, render3D, showDiscardPile, toggleCardTableCard, widget.id]);
 
   const portalGrabAll = render3D && canInteract && cardDeckControlsLayer !== null;
+  const menuEnabled = canInteract && !previewOnly;
+
+  // Only the deck itself opens the deck menu; elsewhere the usual widget menu applies.
+  const isDeckEvent = (event: React.SyntheticEvent) => (
+    surfaceRef.current?.contains(event.target as Node) === true && event.currentTarget.contains(event.target as Node)
+  );
+
+  const cancelLongPress = () => {
+    if (longPress.current) window.clearTimeout(longPress.current.timer);
+  };
+
+  const handleContextMenu = (event: React.MouseEvent) => {
+    if (!menuEnabled || !isDeckEvent(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuPoint({ x: event.clientX, y: event.clientY });
+  };
+
+  const handleTouchStart = (event: React.TouchEvent) => {
+    if (!menuEnabled || !isDeckEvent(event) || event.touches.length !== 1) return;
+    cancelLongPress();
+    const { clientX: x, clientY: y } = event.touches[0];
+    const press = { timer: 0, x, y, fired: false };
+    press.timer = window.setTimeout(() => {
+      press.fired = true;
+      navigator.vibrate?.(10);
+      setMenuPoint({ x, y });
+    }, LONG_PRESS_MS);
+    longPress.current = press;
+  };
+
+  const handleTouchMove = (event: React.TouchEvent) => {
+    const press = longPress.current;
+    const touch = event.touches[0];
+    if (!press || press.fired || !touch) return;
+    if (Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > LONG_PRESS_SLOP) cancelLongPress();
+  };
+
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    cancelLongPress();
+    // Keep the finger lift from clicking the button under the menu.
+    if (longPress.current?.fired && event.cancelable) event.preventDefault();
+    longPress.current = null;
+  };
+
+  const menuItems = [
+    { label: 'Shuffle', onSelect: shuffleCards, disabled: cards.length < 2 },
+    { label: 'Inspect', onSelect: () => setInspectOpen(true) },
+    { label: 'Reset', onSelect: resetCards },
+  ];
   const grabAllButton = (
     <button
       type="button"
@@ -190,7 +247,14 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
   );
 
   return (
-    <div className="card-table-widget flex h-full w-full flex-col gap-1.5">
+    <div
+      className="card-table-widget flex h-full w-full flex-col gap-1.5"
+      onContextMenu={handleContextMenu}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+    >
       {label && (
         <div className="widget-header flex-shrink-0">
           <div className="widget-header-title min-w-0 flex-1 truncate"><InlineFormulaText text={label} /></div>
@@ -202,6 +266,7 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
           ref={surfaceRef}
           className={`card-deck-surface${topCard ? '' : ' card-deck-surface--empty'}${render3D ? '' : ' card-deck-surface--fallback-only'}`}
           data-card-deck-widget-id={widget.id}
+          data-long-press-menu={menuEnabled ? 'true' : undefined}
         >
           <div
             className={`card-deck-fallback${topCard?.faceUp ? ` card-deck-fallback--face-up card-deck-fallback--${topCardContentLayout}` : ` card-deck-back--${topCardBackDesign.pattern}`}`}
@@ -263,7 +328,7 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
           </button>
         )}
       </div>
-      {controlsVisible && (
+      {controlsVisible && showActions && (
         <div className="card-deck-actions">
           <Tooltip content={cards.length < 2 ? 'Add at least two cards to shuffle' : 'Shuffle deck'}>
             <button type="button" onClick={shuffleCards} disabled={previewOnly || cards.length < 2} aria-label="Shuffle deck" className="widget-control card-deck-action">
@@ -304,6 +369,9 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
           }}
           onClose={closeInspector}
         />
+      )}
+      {menuPoint && menuEnabled && (
+        <ActionContextMenu x={menuPoint.x} y={menuPoint.y} items={menuItems} onClose={() => setMenuPoint(null)} />
       )}
       {discardOpen && (
         <CardDeckDiscardDialog

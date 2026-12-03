@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import type DiceBox from '@3d-dice/dice-box-threejs';
 import { IMAGE_TEXTURES } from '../store/useThemeStore';
 import { useDiceSettingsStore } from '../store/useDiceSettingsStore';
+import { isExtraDiceShapeSupported } from '../utils/extraDiceShapes';
+import { getVirtualDie, isNativePhysicalDie, repeatLabels } from '../utils/virtualDice';
+import { cloneDieDefinition, installCoinResultFix, installExtraDiceShapes } from './diceBoxShapes';
 
 export interface PhysicalDieRequest {
   faces: number;
@@ -29,7 +32,6 @@ interface QueuedPhysicsRoll {
   resolve: (values: number[] | null) => void;
 }
 
-const SUPPORTED_PHYSICAL_DICE = new Set([2, 4, 6, 8, 10, 12, 20]);
 const queuedRolls: QueuedPhysicsRoll[] = [];
 const subscribers = new Set<() => void>();
 let nextRollId = 1;
@@ -40,7 +42,7 @@ const DICE_TEXTURE_SIZE = 512;
 const DICE_TEXTURE_ZOOM = 5;
 
 export const isPhysicalDieSupported = (faces: number): boolean => (
-  Number.isInteger(faces) && SUPPORTED_PHYSICAL_DICE.has(faces)
+  Number.isInteger(faces) && (isNativePhysicalDie(faces) || getVirtualDie(faces) !== null)
 );
 
 const isPhysicalRequestSupported = (die: PhysicalDieRequest): boolean => (
@@ -187,7 +189,9 @@ const getDieType = (diceBox: DiceBox, die: PhysicalDieRequest) => {
   const customType = `ucsdie${nextCustomDieTypeId}`;
   nextCustomDieTypeId += 1;
 
-  const customDefinition = new standardDefinition.constructor(standardType);
+  const customDefinition = isExtraDiceShapeSupported(die.faces)
+    ? cloneDieDefinition(standardDefinition)
+    : new standardDefinition.constructor(standardType);
   customDefinition.type = customType;
   customDefinition.font = '"Trebuchet MS", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif';
   customDefinition.labels = [];
@@ -221,6 +225,8 @@ export default function DicePhysicsOverlay() {
             strength: 1.15,
           });
           await diceBox.initialize();
+          installExtraDiceShapes(diceBox);
+          installCoinResultFix(diceBox);
           return diceBox;
         });
       }
@@ -240,17 +246,26 @@ export default function DicePhysicsOverlay() {
         await applyDiceTheme(diceBox, activeRoll.theme);
         if (cancelled) return;
 
-        const notation = activeRoll.dice.map((die) => `1${getDieType(diceBox, die)}`).join('+');
+        const virtualDice = activeRoll.dice.map((die) => (die.notation ? null : getVirtualDie(die.faces)));
+        const physicalDice = activeRoll.dice.map((die, index): PhysicalDieRequest => {
+          const virtualDie = virtualDice[index];
+          if (!virtualDie) return die;
+          const labels = die.labels ?? Array.from({ length: die.faces }, (_, face) => String(face + 1));
+          return { faces: virtualDie.physicalFaces, labels: repeatLabels(labels, virtualDie.repeat) };
+        });
+
+        const notation = physicalDice.map((die) => `1${getDieType(diceBox, die)}`).join('+');
         const results = await diceBox.roll(notation);
         if (cancelled) return;
 
-        const values = results.sets.flatMap((set) => set.rolls.map((roll) => roll.value));
-        const valuesAreValid = values.length === activeRoll.dice.length && values.every((value, index) => {
-          const die = activeRoll.dice[index];
+        const rolledValues = results.sets.flatMap((set) => set.rolls.map((roll) => roll.value));
+        const valuesAreValid = rolledValues.length === physicalDice.length && rolledValues.every((value, index) => {
+          const die = physicalDice[index];
           return die.notation === 'd100'
             ? Number.isInteger(value) && value >= 10 && value <= 100 && value % 10 === 0
             : Number.isInteger(value) && value >= 1 && value <= die.faces;
         });
+        const values = rolledValues.map((value, index) => virtualDice[index]?.valueOf(value) ?? value);
 
         await wait(1200);
         if (cancelled) return;

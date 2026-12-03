@@ -472,6 +472,8 @@ export interface GraphNode {
   effectId?: string;
   /** For a roll that splits on a target number: the step whose condition is that split, so the roll has a "yes" and a "no" exit. */
   branchStepId?: string;
+  /** An effect that ends the whole event where it is reached (`event.end`). */
+  terminal?: boolean;
   /** Side of the nearest condition above that the node's line is on; missing on the main line. */
   side?: GraphSide;
   /** Slot that a click on an "add" node fills. */
@@ -534,8 +536,10 @@ export const GRAPH_SIZES = {
   nodeHeight: 76,
   addHeight: 44,
   joinSize: 12,
-  endWidth: 76,
-  endHeight: 28,
+  endWidth: 96,
+  endHeight: 36,
+  endEffectWidth: 176,
+  endEffectHeight: 48,
   /** Room between two nodes of a line, enough for a "+". */
   gap: 48,
   /** Room between the "yes" side of a condition and its "no" side. */
@@ -588,7 +592,7 @@ interface Line {
  * so it can hold conditions too.
  */
 export function layoutEventGraph(steps: CharacterEventStep[], direction: GraphDirection = 'down'): EventGraph {
-  const { nodeWidth, nodeHeight, addHeight, joinSize, endWidth, endHeight, gap, sideGap, aroundGap, plusRadius } = GRAPH_SIZES;
+  const { nodeWidth, nodeHeight, addHeight, joinSize, endWidth, endHeight, endEffectWidth, endEffectHeight, gap, sideGap, aroundGap, plusRadius } = GRAPH_SIZES;
   const down = direction === 'down';
   const along = (size: Size) => (down ? size.height : size.width);
   const across = (size: Size) => (down ? size.width : size.height);
@@ -655,13 +659,15 @@ export function layoutEventGraph(steps: CharacterEventStep[], direction: GraphDi
 
   const drawEffects = (line: Line, step: CharacterEventStep, section: BranchSection) => getList(step, section).forEach((effect, index) => {
     if (line.closed) return;
+    const terminal = isEnd(effect);
+    const size = terminal ? { width: endEffectWidth, height: endEffectHeight } : card;
     effectEntry.set(effect.id, effectNodeId(effect.id));
     place(
       line,
-      { id: effectNodeId(effect.id), kind: 'effect', ...card, stepId: step.id, effectId: effect.id },
+      { id: effectNodeId(effect.id), kind: 'effect', ...size, stepId: step.id, effectId: effect.id, ...(terminal ? { terminal: true } : {}) },
       listSlot(step.id, section, index),
     );
-    if (isEnd(effect)) line.closed = true;
+    if (terminal) line.closed = true;
   });
   const drawPlaceholder = (line: Line, step: CharacterEventStep) => place(
     line,

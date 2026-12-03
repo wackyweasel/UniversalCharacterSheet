@@ -67,6 +67,20 @@ describe('item Effects', () => {
     expect(resolveCharacterFormulas(active)).toBeNull();
   });
 
+  it('derives automatic secondary numbers from a shared formula using @value', () => {
+    const before = hero([ring('bonus', 2)]);
+    Object.assign(before.sheets[0].widgets[0].data, {
+      secondaryDisplayAutoCompute: true,
+      secondaryDisplayAutoMode: 'formula',
+      secondaryDisplayFormula: 'floor((@value - 10) / 2) + 1',
+    });
+    Object.assign(before.sheets[0].widgets[0].data.displayNumbers![0], { valueFormula: '18', secondaryValue: 0 });
+    const active = resolve(before);
+    expect(value(active)).toBe(20);
+    expect(active.sheets[0].widgets[0].data.displayNumbers![0].secondaryValue).toBe(6);
+    expect(resolveCharacterFormulas(active)).toBeNull();
+  });
+
   it('uses adjusted formula-driven limits when clamping other computed values', () => {
     const before = hero([]);
     before.sheets[0].widgets[0].data.displayNumbers![0].valueFormula = '10';

@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Character, InventoryItem, ItemEffect, NumericTargetCollection, NumericTargetReference, WidgetData, WidgetType } from '../types';
 import { getWidgetTitle } from './characterVariables';
 import { DEFAULT_POOL_TARGET, MAX_POOL_BONUS, MAX_POOL_DICE } from './dicePool';
+import { MAX_ACTIONS_PER_TYPE } from './actions';
 import { isCoveredTableCell } from './tableCells';
 
 type Path = (string | number)[];
@@ -65,6 +66,7 @@ const COLLECTION_FIELDS: Partial<Record<NumericTargetCollection, string[]>> = {
   numberItems: ['value', 'minValue', 'maxValue'],
   displayNumbers: ['value', 'minValue', 'maxValue', 'secondaryValue'],
   poolResources: ['current', 'max'],
+  actionTypes: ['current', 'max'],
   clockItems: ['value', 'segments'],
   trackThresholds: ['value', 'modifier'],
   xpLevels: ['xp'],
@@ -105,6 +107,7 @@ function bounds(data: WidgetData, item: RecordValue, field: string, collection: 
     if (field === 'current') return { min: numeric(item.min) ?? 0, max: numeric(item.max) };
   }
   if (field === 'current' && collection === 'poolResources') return { min: 0, max: numeric(item.max) };
+  if (collection === 'actionTypes') return { min: 0, max: field === 'current' ? numeric(item.max) : MAX_ACTIONS_PER_TYPE, integer: 'round' };
   if (collection === 'clockItems') return field === 'value' ? { min: 0, max: numeric(item.segments), integer: 'floor' } : { min: 1, integer: 'floor' };
   if (collection === 'inventorySlots') return { min: 1, integer: 'floor' };
   if (collection === 'spellLevels') return { min: 0, max: field === 'used' ? numeric(item.max) : undefined, integer: 'round' };

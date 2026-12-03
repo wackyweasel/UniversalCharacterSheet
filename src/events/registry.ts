@@ -4,6 +4,7 @@ import { collectLabels } from '../utils/formulaEngine';
 import type { FormulaLabels } from '../utils/formulaSyntax';
 import { END_EVENT_KIND, eventLabel, findEventLabelRefs, resultLabel, RUN_EVENT_KIND } from './constants';
 import { EVENT_BUTTON_TRIGGERS } from './defs/button';
+import { ACTION_EFFECTS, ACTION_TRIGGERS } from './defs/actions';
 import {
   CARD_EFFECTS,
   CARD_TRIGGERS,
@@ -71,6 +72,7 @@ const WIDGET_DEFS: Record<WidgetType, WidgetEventDefs> = {
   POOL: NUMERIC,
   HEALTH_BAR: combine({ triggers: HEALTH_TRIGGERS, effects: HEALTH_EFFECTS }, NUMERIC),
   SPELL_SLOT: combine({ triggers: SPELL_TRIGGERS, effects: SPELL_EFFECTS }, NUMERIC),
+  ACTIONS: combine({ triggers: ACTION_TRIGGERS, effects: ACTION_EFFECTS }, NUMERIC),
   TOGGLE: SWITCH_DEFS,
   TOGGLE_GROUP: CONDITION_DEFS,
   CHECKBOX: CHECKLIST_DEFS,
@@ -115,6 +117,7 @@ export const WIDGET_EVENT_ICONS: Record<WidgetType, string> = {
   DICE_ROLLER: '🎲',
   DICE_TRAY: '🎲',
   SPELL_SLOT: '✨',
+  ACTIONS: '🎯',
   IMAGE: '🖼️',
   POOL: '💧',
   TOGGLE: '🔘',

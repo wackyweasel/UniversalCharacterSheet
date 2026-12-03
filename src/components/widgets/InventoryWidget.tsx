@@ -11,6 +11,7 @@ import {
   getInventoryLoad,
   getInventoryWidgetTerms,
 } from '../../utils/inventory';
+import { getWidgetItemTemplates } from '../../utils/compendium';
 import { useInventoryItemDrag } from '../../hooks/useInventoryItemDrag';
 import { InventoryEditor } from '../editors/InventoryEditor';
 import { ChevronDownIcon, GripVerticalIcon, MinusIcon, PencilIcon, PlusIcon, XIcon } from '../icons';
@@ -53,6 +54,10 @@ function InventoryWidget({
   const activeCharacter = characters.find((character) => character.id === activeCharacterId);
 
   const { label, inventoryItems = [], inventoryDefaultFields = [] } = widget.data;
+  const itemTemplates = useMemo(
+    () => getWidgetItemTemplates(inventoryDefaultFields, activeCharacter, widget.data.inventoryCompendiumSectionId),
+    [inventoryDefaultFields, activeCharacter, widget.data.inventoryCompendiumSectionId],
+  );
   const isCompendium = widget.type === 'COMPENDIUM';
   const { title: defaultTitle, noun } = getInventoryWidgetTerms(widget.type);
   const timelineTitle = label || defaultTitle;
@@ -330,7 +335,7 @@ function InventoryWidget({
           item={dialogItem || undefined}
           noun={noun}
           allowQuantity={!isCompendium}
-          defaultFields={inventoryDefaultFields}
+          defaultFields={itemTemplates}
           onClose={() => setDialogItem(undefined)}
           onSave={(item) => {
             const previousItem = inventoryItems.find((entry) => entry.id === item.id);

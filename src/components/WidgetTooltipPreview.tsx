@@ -12,6 +12,7 @@ import HealthBarWidget from './widgets/HealthBarWidget';
 import DiceRollerWidget from './widgets/DiceRollerWidget';
 import DiceTrayWidget from './widgets/DiceTrayWidget';
 import SpellSlotWidget from './widgets/SpellSlotWidget';
+import ActionsWidget from './widgets/ActionsWidget';
 import ImageWidget from './widgets/ImageWidget';
 import PoolWidget from './widgets/PoolWidget';
 import ConditionWidget from './widgets/ConditionWidget';
@@ -205,6 +206,25 @@ const PREVIEW_WIDGETS: Record<WidgetType, Widget> = {
         { level: 1, max: 4, used: 1 },
         { level: 2, max: 3, used: 2 },
         { level: 3, max: 2, used: 1 },
+      ],
+    },
+  },
+  ACTIONS: {
+    id: 'preview-actions',
+    type: 'ACTIONS',
+    x: 0,
+    y: 0,
+    w: 240,
+    h: 120,
+    locked: true,
+    data: {
+      label: 'Actions',
+      actionsShowNames: true,
+      actionsShowCounts: true,
+      actionTypes: [
+        { id: 'a', name: 'Action', max: 1, current: 1, icon: 'circle', color: '#22c55e' },
+        { id: 'b', name: 'Bonus Action', max: 1, current: 0, icon: 'diamond', color: '#f97316' },
+        { id: 'r', name: 'Reaction', max: 1, current: 1, icon: 'bolt', color: '#3b82f6' },
       ],
     },
   },
@@ -850,6 +870,7 @@ export function renderWidget(widget: Widget) {
     case 'DICE_ROLLER': return <DiceRollerWidget {...props} interactive={false} />;
     case 'DICE_TRAY': return <DiceTrayWidget {...props} interactive={false} />;
     case 'SPELL_SLOT': return <SpellSlotWidget {...props} />;
+    case 'ACTIONS': return <ActionsWidget {...props} interactive={false} />;
     case 'IMAGE': return <ImageWidget {...props} showUploadControl={false} />;
     case 'POOL': return <PoolWidget {...props} showFieldControls={false} interactive={false} />;
     case 'TOGGLE': return <ToggleWidget {...props} interactive={false} />;

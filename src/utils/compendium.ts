@@ -46,6 +46,22 @@ export function getCompendiumSections(character: CompendiumSource | undefined): 
   return character?.compendium ?? getDefaultCompendiumSections();
 }
 
+/** The widget's own attribute templates plus the linked section's stat block. The widget wins when both define the same name and type. */
+export function getWidgetItemTemplates(
+  widgetTemplates: InventoryFieldTemplate[],
+  character: CompendiumSource | undefined,
+  sectionId: string | undefined,
+): InventoryFieldTemplate[] {
+  const sectionTemplates = sectionId
+    ? getCompendiumSections(character).find((section) => section.id === sectionId)?.defaultFields
+    : undefined;
+  if (!sectionTemplates?.length) return widgetTemplates;
+  const key = (template: InventoryFieldTemplate) => `${template.name.trim().toLowerCase()}:${template.type}`;
+  const taken = new Set(widgetTemplates.map(key));
+  const extra = sectionTemplates.filter((template) => !taken.has(key(template)));
+  return extra.length > 0 ? [...widgetTemplates, ...extra] : widgetTemplates;
+}
+
 export function countCompendiumItems(sections: CompendiumSection[]): number {
   return sections.reduce((total, section) => total + section.items.length, 0);
 }
@@ -294,7 +310,7 @@ const TARGET_COLLECTIONS: NumericTargetCollection[] = [
   'numberItems', 'displayNumbers', 'mixedFields', 'poolResources', 'clockItems',
   'trackThresholds', 'xpLevels', 'dicePoolComponents', 'diceGroups', 'initiativePool',
   'rollTableItems', 'inventorySlots', 'inventoryItems', 'inventoryFields', 'tableCells',
-  'spellLevels', 'stepDiceItems', 'walletCurrencies', 'skillNodes',
+  'spellLevels', 'stepDiceItems', 'walletCurrencies', 'skillNodes', 'actionTypes',
 ];
 
 function sanitizeEffects(value: unknown): ItemEffect[] | undefined {

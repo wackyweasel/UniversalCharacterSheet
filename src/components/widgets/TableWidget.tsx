@@ -3,6 +3,7 @@ import { InlineFormulaText } from '../InlineFormulaText';
 import { createPortal } from 'react-dom';
 import { Widget, TableRow, TableCell, CellFormat, TableColumnSettings, TableRowSettings } from '../../types';
 import { useStore } from '../../store/useStore';
+import { useLayoutLocked } from '../../hooks/useLayoutLocked';
 import { isFormulaBroken, getTableCellEvaluationFormula } from '../../utils/formulaEngine';
 import { useFormulaLabels } from '../../hooks/useFormulaLabels';
 import { Tooltip } from '../Tooltip';
@@ -890,7 +891,9 @@ export default function TableWidget({ widget, height, sheetScale = 1, mode }: Pr
 
   // Fixed small sizing
   const gapClass = 'gap-1';
-  const showHeader = !!label || (!isPrintMode && showTableEditButton);
+  const layoutLocked = useLayoutLocked();
+  const showTableEditControl = !isPrintMode && showTableEditButton && !layoutLocked;
+  const showHeader = !!label || showTableEditControl;
   const showTableHeader = !hideTableHeader || showTableControls;
   const hasTableCornerRadius = tableCornerRadius === true && !showTableControls;
   
@@ -1705,7 +1708,7 @@ export default function TableWidget({ widget, height, sheetScale = 1, mode }: Pr
               <InlineFormulaText text={label} />
             </div>
           )}
-          {!isPrintMode && showTableEditButton && (
+          {showTableEditControl && (
             <button
               type="button"
               aria-pressed={isTableEditing}

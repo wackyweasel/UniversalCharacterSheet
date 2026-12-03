@@ -1,5 +1,8 @@
 import { ModifierRange } from '../types';
 
+/** Label that stands for a number's primary value inside the shared secondary-number formula. */
+export const SECONDARY_PRIMARY_LABEL = 'value';
+
 export const DEFAULT_MODIFIER_RANGES: ModifierRange[] = [
   { min: 1, max: 1, modifier: -5 },
   { min: 2, max: 3, modifier: -4 },

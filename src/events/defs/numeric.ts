@@ -4,6 +4,7 @@ import { getPoolSize, MAX_POOL_BONUS, MAX_POOL_DICE, normalizePoolBonus } from '
 import { getCharacterGlobalInventoryLoad, getInventoryItemQuantity, getInventoryLoad, normalizeInventoryQuantity } from '../../utils/inventory';
 import { DEFAULT_MIXED_FIELD_DICE_CHAIN } from '../../utils/mixedFields';
 import { getClockSegments, getClockValue } from '../../utils/progressClock';
+import { getActionMax, getActionsLeft } from '../../utils/actions';
 import { normalizeSkillPoints } from '../../utils/skillTree';
 import { spellLevelPlainName } from '../../utils/spellLevel';
 import { formatTrackModifier, getTrackBounds, getTrackModifier, getTrackValue, getTrackZone, sortTrackThresholds } from '../../utils/thresholdTrack';
@@ -105,6 +106,17 @@ const SLOT_PROVIDERS: Partial<Record<WidgetType, (data: WidgetData, widgetId: st
       min: 0,
       max: finite(resource.max, 0),
       set: hasFormula(resource.currentFormula) ? undefined : (next) => ({ poolResources: replaceAt(resources, index, { ...resource, current: next }) }),
+    }));
+  },
+  ACTIONS: (data) => {
+    const actions = data.actionTypes ?? [];
+    return actions.map((action, index) => ({
+      key: itemKey(action.name, index, action.id),
+      label: `${itemTitle(action.name, index, 'Action')} left`,
+      value: getActionsLeft(action),
+      min: 0,
+      max: getActionMax(action.max),
+      set: hasFormula(action.currentFormula) ? undefined : (next: number) => ({ actionTypes: replaceAt(actions, index, { ...action, current: getActionsLeft({ max: action.max, current: next }) }) }),
     }));
   },
   NUMBER: (data) => (data.numberItems ?? []).map((item, index) => ({

@@ -13,6 +13,7 @@ export { HealthBarEditor } from './HealthBarEditor';
 export { DiceRollerEditor } from './DiceRollerEditor';
 export { DiceTrayEditor } from './DiceTrayEditor';
 export { SpellSlotEditor } from './SpellSlotEditor';
+export { ActionsEditor } from './ActionsEditor';
 export { ImageEditor } from './ImageEditor';
 export { PoolEditor } from './PoolEditor';
 export { ToggleEditor } from './ToggleEditor';

@@ -8,6 +8,7 @@ interface Props {
 }
 
 const LABEL_WIDGET_TYPES = new Set<WidgetType>([
+  'ACTIONS',
   'CHECKBOX',
   'DECK_OF_CARDS',
   'DECK',

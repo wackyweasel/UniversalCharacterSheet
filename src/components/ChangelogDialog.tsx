@@ -37,6 +37,19 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.21.0',
+    changes: [
+      'New Actions widget: track actions, bonus actions, reactions and more per turn, with custom icons, and auto refill from the Initiative Tracker.',
+      'Add Widget: widgets are regrouped into clearer categories (Combat, Trackers & Resources, Buttons, Gear & Abilities, Notes & Layout).',
+      'Compendium: a Codex widget can link the stat block of a section so new entries start with its attributes, and the "Add entry" dialog now shows them.',
+      'Event graph: conditional and End nodes now have distinct shapes.',
+      '3D dice: more shapes (d24, d28, d30, d48, d60, d120...) and fixed an issue where the coin (d2) did not show the right result.',
+      'Number Display: secondary numbers can now be filled automatically from a formula.',
+      'Canvas: new button next to Fit locks the layout (hides edit and +/- buttons, disables moving, resizing and attaching).',
+      'Deck of Cards: option to hide the Shuffle, Inspect and Reset buttons, and a right-click (or long-press) menu on the deck for them.',
+    ],
+  },
+  {
     version: '1.20.0',
     changes: [
       'New (Experimental): Table / VTT Mode for Live Sessions! Host a shared GM board while players join with their own characters.',

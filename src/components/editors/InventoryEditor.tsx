@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { InventoryFieldTemplate, InventoryFieldType } from '../../types';
+import { useStore } from '../../store/useStore';
+import { getCompendiumSections, getWidgetItemTemplates } from '../../utils/compendium';
 import { usePointerReorder } from '../../hooks';
 import {
   coerceInventoryFieldValue,
@@ -31,9 +34,17 @@ export function InventoryEditor({
   const {
     inventoryItems = [],
     inventoryDefaultFields = [],
+    inventoryCompendiumSectionId,
     fieldLabels = {},
     fieldFormulas = {},
   } = widget.data;
+  const compendium = useStore((state) => state.characters.find((character) => character.id === state.activeCharacterId)?.compendium);
+  const compendiumSections = useMemo(() => getCompendiumSections({ compendium }), [compendium]);
+  const linkedSection = compendiumSections.find((section) => section.id === inventoryCompendiumSectionId);
+  const linkedTemplates = useMemo(
+    () => getWidgetItemTemplates(inventoryDefaultFields, { compendium }, linkedSection?.id).slice(inventoryDefaultFields.length),
+    [inventoryDefaultFields, compendium, linkedSection?.id],
+  );
   const isCompendium = widget.type === 'COMPENDIUM';
   const { noun } = getInventoryWidgetTerms(widget.type);
   const encumbrance = widget.data.inventoryEncumbrance || DEFAULT_INVENTORY_ENCUMBRANCE;
@@ -159,8 +170,26 @@ export function InventoryEditor({
           </div>
         </div>
 
+        <label className="mt-2 flex flex-col gap-1 text-xs">
+          <span className="font-semibold">Also add the stat block of a Compendium section</span>
+          <select
+            value={compendiumSections.some((section) => section.id === inventoryCompendiumSectionId) ? inventoryCompendiumSectionId : ''}
+            onChange={(event) => updateData({ inventoryCompendiumSectionId: event.target.value || undefined })}
+            aria-label="Compendium section stat block"
+            className={inputClass}
+          >
+            <option value="">None</option>
+            {compendiumSections.map((section) => (
+              <option key={section.id} value={section.id}>
+                {section.name}{section.defaultFields?.length ? '' : ' (no stat block)'}
+              </option>
+            ))}
+          </select>
+          <span className="text-[11px] leading-4 text-theme-muted">New entries also start with the attributes of that section's stat block.</span>
+        </label>
+
         <div className="mt-1.5 border-y border-theme-border">
-          {inventoryDefaultFields.length === 0 && (
+          {inventoryDefaultFields.length === 0 && linkedTemplates.length === 0 && (
             <div className="px-3 py-3 text-center text-xs text-theme-muted">
               No default attributes
             </div>
@@ -218,7 +247,45 @@ export function InventoryEditor({
                 </Tooltip>
             </div>
           ))}
+          {linkedTemplates.map((field) => (
+            <div
+              key={`linked-${field.id}`}
+              data-linked-stat-block-row="true"
+              className="inventory-field-row inventory-field-row--defaults grid items-center gap-1.5 py-1.5 opacity-70"
+            >
+              <span className="inventory-field-row__move" aria-hidden="true" />
+              <input
+                value={field.name}
+                disabled
+                readOnly
+                aria-label="Stat block attribute name"
+                className={`${inputClass} inventory-field-row__name`}
+              />
+              <select
+                value={normalizeInventoryFieldType(field.type)}
+                disabled
+                aria-label="Stat block attribute type"
+                className={`${inputClass} inventory-field-row__type`}
+              >
+                {FIELD_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+              </select>
+              <input
+                type="text"
+                value={field.type === 'checkbox' ? (field.defaultValue ? 'Checked by default' : 'Unchecked by default') : String(field.defaultValue ?? '')}
+                disabled
+                readOnly
+                aria-label="Stat block attribute default value"
+                className={`${inputClass} inventory-field-row__value`}
+              />
+              <span className="inventory-field-row__delete" aria-hidden="true" />
+            </div>
+          ))}
         </div>
+        {linkedSection && linkedTemplates.length > 0 && (
+          <p className="mt-1 text-[11px] leading-4 text-theme-muted">
+            Read-only attributes from the “{linkedSection.name}” stat block. Edit them in the Compendium.
+          </p>
+        )}
       </CollapsibleSection>}
 
       {!isCompendium && <CollapsibleSection>

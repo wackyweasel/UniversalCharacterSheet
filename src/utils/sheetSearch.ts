@@ -109,6 +109,9 @@ function getSearchSegments(widget: Widget): SheetSearchSegment[] {
     case 'POOL':
       data.poolResources?.forEach((resource) => add('Resource', resource.name));
       break;
+    case 'ACTIONS':
+      data.actionTypes?.forEach((action) => add('Action', action.name));
+      break;
     case 'PROGRESS_CLOCK':
       data.clockItems?.forEach((clock) => add('Clock', clock.name));
       break;

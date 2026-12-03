@@ -529,6 +529,16 @@ export default function InventoryItemDialog({
                   <div className="min-w-0">{renderLabeledFieldValue(weightField, 'Weight value')}</div>
                 </div>
               )}
+              {defaultAttributeFields.filter((field) => field !== weightField).map((field) => (
+                <div key={field.id} className="grid grid-cols-[minmax(88px,0.42fr)_minmax(0,1fr)] items-center gap-2">
+                  <span className="min-w-0 break-words text-xs font-medium text-theme-ink [overflow-wrap:anywhere]">
+                    {field.name}
+                  </span>
+                  <div className="min-w-0">
+                    {renderLabeledFieldValue(field, `${field.name} value`)}
+                  </div>
+                </div>
+              ))}
             </section>
           ) : (
           <section>

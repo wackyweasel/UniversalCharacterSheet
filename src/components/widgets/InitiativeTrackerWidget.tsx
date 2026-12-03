@@ -10,6 +10,7 @@ import { AddMultipleToggle } from './StructureDialogControls';
 import { trackGoatCounterEvent } from '../../utils/goatCounter';
 import { getInitiativeDiceExpression, getInitiativeDiceLabel, getPrimaryDiceFaces, isInitiativeDiceExpressionValid, normalizeInitiativeDiceExpression, rollDiceExpression } from '../../utils/diceExpression';
 import { advanceCalendarsForNewRound } from '../../utils/calendarActions';
+import { refillActionsForInitiative } from '../../utils/actionRefill';
 import { emitWidgetAction } from '../../events/runtime';
 
 interface Props {
@@ -631,8 +632,12 @@ export default function InitiativeTrackerWidget({ widget, mode: renderMode }: Pr
     }
     
     moveToParticipant(newIndex);
-    if (newIndex === 0) emitWidgetAction({ widgetId: widget.id, kind: 'round', text: 'New round' });
+    if (newIndex === 0) {
+      emitWidgetAction({ widgetId: widget.id, kind: 'round', text: 'New round' });
+      refillActionsForInitiative({ kind: 'round', trackerId: widget.id });
+    }
     emitWidgetAction({ widgetId: widget.id, kind: 'turn', text: initiativeEncounter[newIndex]?.name ?? '', total: initiativeEncounter[newIndex]?.rollResult });
+    refillActionsForInitiative({ kind: 'turn', name: initiativeEncounter[newIndex]?.name ?? '', trackerId: widget.id });
   };
 
   // Navigate to previous participant

@@ -9,7 +9,7 @@ import { Tooltip } from '../Tooltip';
 import { TUTORIAL_STEPS, useTutorialStore } from '../../store/useTutorialStore';
 import { WidgetEmptyState, ValueAdjustRow, applyDeltaToDraft } from './WidgetPrimitives';
 import { AddMultipleToggle, SelectionActions } from './StructureDialogControls';
-import { DEFAULT_MODIFIER_RANGES, formatSignedNumber, getModifierForValue } from '../../utils/modifierRanges';
+import { DEFAULT_MODIFIER_RANGES, formatSignedNumber, getModifierForValue, SECONDARY_PRIMARY_LABEL } from '../../utils/modifierRanges';
 import { formatNumberWithSign, hasExplicitPositiveSign } from '../../utils/numberFormatting';
 import { getNumberDisplayLayout, getNumberDisplayListLayout } from '../../utils/numberDisplayLayout';
 
@@ -52,8 +52,11 @@ export default function NumberDisplayWidget({ widget, mode, width, height, showF
     showDisplayNumberButtons = false,
     showSecondaryDisplayNumbers = false,
     secondaryDisplayAutoCompute = false,
+    secondaryDisplayAutoMode,
+    secondaryDisplayFormula = '',
     secondaryDisplayModifierRanges = DEFAULT_MODIFIER_RANGES,
   } = widget.data;
+  const secondaryTableMode = secondaryDisplayAutoCompute && secondaryDisplayAutoMode !== 'formula';
   const hideValues = isPrintMode && (printSettings?.hideValues ?? false);
   const [numberDialog, setNumberDialog] = useState<NumberEditDialog | null>(null);
   const [fieldDialog, setFieldDialog] = useState<'add' | 'remove' | null>(null);
@@ -125,7 +128,7 @@ export default function NumberDisplayWidget({ widget, mode, width, height, showF
     if (!item || item.valueFormula || isPrintMode) return;
     const newValue = constrainItemValue(Math.round((item.value + delta) * 1e6) / 1e6, item);
     if (newValue === item.value) return;
-    const modifier = secondaryDisplayAutoCompute
+    const modifier = secondaryTableMode
       ? getModifierForValue(newValue, secondaryDisplayModifierRanges) ?? 0
       : undefined;
     const updatedItem: DisplayNumber = {
@@ -166,7 +169,7 @@ export default function NumberDisplayWidget({ widget, mode, width, height, showF
       maxValue: numberDialogMaximum,
     };
     const constrainedValue = constrainItemValue(currentValue, updatedItemWithBounds);
-    const modifier = secondaryDisplayAutoCompute
+    const modifier = secondaryTableMode
       ? getModifierForValue(constrainedValue, secondaryDisplayModifierRanges) ?? 0
       : undefined;
     const updatedItem: DisplayNumber = {
@@ -434,6 +437,9 @@ export default function NumberDisplayWidget({ widget, mode, width, height, showF
                   {formatSignedNumber(item.secondaryValue ?? 0)}
                   {item.secondaryValueFormula && !secondaryDisplayAutoCompute && isFormulaBroken(item.secondaryValueFormula, labels) && (
                     <span className="ml-0.5 text-[8px] text-red-500" title={`Broken formula: ${item.secondaryValueFormula}`}>⚠</span>
+                  )}
+                  {secondaryDisplayAutoCompute && secondaryDisplayAutoMode === 'formula' && isFormulaBroken(secondaryDisplayFormula, { ...labels, [SECONDARY_PRIMARY_LABEL]: item.value }) && (
+                    <span className="ml-0.5 text-[8px] text-red-500" title={`Broken formula: ${secondaryDisplayFormula}`}>⚠</span>
                   )}
                 </span>
               ) : (

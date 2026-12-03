@@ -48,7 +48,7 @@ const columnName = (index: number): string => index < 26 ? String.fromCharCode(6
 const collectionNames: Record<string, string> = {
   numberItems: 'Number', displayNumbers: 'Number', formItems: 'Field', mixedFields: 'Field',
   clockItems: 'Clock', trackThresholds: 'Zone', xpLevels: 'Level', dicePoolComponents: 'Trait',
-  poolResources: 'Resource', inventoryItems: 'Item', fields: 'Attribute', inventorySlots: 'Slot',
+  poolResources: 'Resource', actionTypes: 'Action', inventoryItems: 'Item', fields: 'Attribute', inventorySlots: 'Slot',
   initiativePool: 'Participant', initiativeEncounter: 'Encounter', diceGroups: 'Dice group',
   rollTableItems: 'Option', restorePools: 'Restore', calendarSteps: 'Time step', noteTabs: 'Notes tab',
 };
@@ -113,7 +113,7 @@ export function collectCharacterFormulas(character: Character): CharacterFormula
           : parent[field === 'formula' ? 'label' : `${targetField}Label`];
         const sourceLabels = typeof label === 'string' && label ? [label] : [];
         const textResult = typeof parent[targetField] === 'string' || parent.type === 'text' || parent.type === 'textarea' || field === 'formula';
-        const tableTemplate = path.includes('tableColumnSettings') || path.includes('tableRowSettings');
+        const tableTemplate = path.includes('tableColumnSettings') || path.includes('tableRowSettings') || field === 'secondaryDisplayFormula';
         add(owner, path, identity, title, value, { sourceLabels, resultType: textResult ? 'text' : 'number', editable: !tableTemplate });
       } else if (!/expression$/i.test(field) && (field === 'label' || !/^(id|.*Id|.*Label|targetName|image|imageUrl|icon|formula)$/i.test(field))) {
         inline(owner, path, identity, title, value, /richText|description|tooltip/i.test(field) && /<[^>]*>/.test(value));

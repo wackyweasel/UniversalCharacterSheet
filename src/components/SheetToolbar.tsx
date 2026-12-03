@@ -18,10 +18,8 @@ import {
   LayoutGridIcon,
   ListIcon,
   MinusIcon,
-  PaletteIcon,
   PencilIcon,
   PlusIcon,
-  RowsIcon,
   SearchIcon,
   UndoIcon,
 } from './icons';
@@ -423,16 +421,14 @@ export default function SheetToolbar({
     const candidates: ToolbarActionCapacity[] = [
       ...(playLayout === 'list' ? [{ id: 'collapse-expand', labeledWidth: 188, iconWidth: 80 }] : []),
       { id: 'add-widget', labeledWidth: 116, iconWidth: 42 },
-      { id: 'theme', labeledWidth: 126, iconWidth: 42 },
     ];
-    if (playLayout === 'canvas' && onAutoStack) candidates.push({ id: 'auto-stack', labeledWidth: 110, iconWidth: 42 });
     candidates.push({ id: 'undo-redo', labeledWidth: 80, iconWidth: 80 });
     if (workspace === 'play') candidates.push({ id: 'timeline', labeledWidth: 116, iconWidth: 42, pinned: true });
     if (onToggleAutomations) candidates.push({ id: 'automations', labeledWidth: 146, iconWidth: 42, pinned: true });
     if (onToggleCompendium) candidates.push({ id: 'compendium', labeledWidth: 140, iconWidth: 42, pinned: true });
     candidates.push({ id: 'layout', labeledWidth: 176, iconWidth: 80 });
     return candidates;
-  }, [isGuestOnTableBoard, onAutoStack, onToggleCompendium, onToggleAutomations, playLayout, workspace]);
+  }, [isGuestOnTableBoard, onToggleCompendium, onToggleAutomations, playLayout, workspace]);
   const { containerRef, containerWidth, inlineActionIds: overflowInlineIds, labeledActionIds } = useToolbarOverflow({
     actions,
     coreWidth: 464,
@@ -637,17 +633,11 @@ export default function SheetToolbar({
           <Tooltip content="Redo (Ctrl+Y)" placement="below"><span className="inline-flex"><button type="button" onClick={onRedo} disabled={!canRedo} aria-label="Redo" className={compactUtilityClass}><UndoIcon className="h-4 w-4 scale-x-[-1]" /></button></span></Tooltip>
         </div>
       )}
-      {inlineActionIds.has('theme') && (
-        <Tooltip content={changeThemeLabel} placement="below"><button type="button" data-tutorial="theme-button" onClick={onChangeTheme} aria-label={changeThemeLabel} className={utilityButtonClass}><PaletteIcon className="h-4 w-4" /> {showLabel('theme') && <span>{changeThemeLabel}</span>}</button></Tooltip>
-      )}
       {inlineActionIds.has('collapse-expand') && (
         <div className="flex shrink-0 gap-1">
           <Tooltip content="Collapse all widgets" placement="below"><button type="button" onClick={onCollapseAll} aria-label="Collapse all widgets" className={utilityButtonClass}><ChevronUpIcon className="h-4 w-4" /> {showLabel('collapse-expand') && <span>Collapse</span>}</button></Tooltip>
           <Tooltip content="Expand all widgets" placement="below"><button type="button" onClick={onExpandAll} aria-label="Expand all widgets" className={utilityButtonClass}><ChevronDownIcon className="h-4 w-4" /> {showLabel('collapse-expand') && <span>Expand</span>}</button></Tooltip>
         </div>
-      )}
-      {inlineActionIds.has('auto-stack') && (
-        <Tooltip content="Auto Stack" placement="below"><button type="button" onClick={onAutoStack} aria-label="Auto Stack" className={utilityButtonClass}><RowsIcon className="h-4 w-4" /> {showLabel('auto-stack') && <span>Auto Stack</span>}</button></Tooltip>
       )}
       </div>
       <div className={`flex min-w-0 items-center justify-self-end ${compact ? 'gap-1' : 'gap-2'}`}>

@@ -6,6 +6,7 @@ import { useSessionStore } from '../store/useSessionStore';
 import { useTutorialStore, getTutorialStepIndex } from '../store/useTutorialStore';
 import { usePrintStore } from '../store/usePrintStore';
 import { useSheetSettingsStore } from '../store/useSheetSettingsStore';
+import { useLayoutLocked } from '../hooks/useLayoutLocked';
 import { isImageTexture, IMAGE_TEXTURES, getBuiltInTheme } from '../store/useThemeStore';
 import { useCustomThemeStore } from '../store/useCustomThemeStore';
 import { getMinWidgetDimensions, snapWidgetCoordinate, WIDGET_GRID_SIZE } from '../utils/widgetGeometry';
@@ -43,6 +44,7 @@ import HealthBarWidget from './widgets/HealthBarWidget';
 import DiceRollerWidget from './widgets/DiceRollerWidget';
 import DiceTrayWidget from './widgets/DiceTrayWidget';
 import SpellSlotWidget from './widgets/SpellSlotWidget';
+import ActionsWidget from './widgets/ActionsWidget';
 import ImageWidget from './widgets/ImageWidget';
 import PoolWidget from './widgets/PoolWidget';
 import ConditionWidget from './widgets/ConditionWidget';
@@ -150,6 +152,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
   const textureDisabled = usePrintStore((state) => state.textureDisabled);
   const bordersDisabled = usePrintStore((state) => state.bordersDisabled);
   const hideAttachedEdges = useSheetSettingsStore((state) => state.hideAttachedEdges);
+  const layoutLocked = useLayoutLocked();
   
   // Get current character's theme for texture info
   // Narrow selectors: subscribing to all characters re-rendered every widget whenever any widget changed.
@@ -310,7 +313,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
   const { handleGripPointerDown, handleSurfaceTouchStart } = useWidgetDrag({
     widget,
     scale,
-    enabled: mode !== 'print',
+    enabled: mode !== 'print' && !layoutLocked,
     isArranging,
     onTap: () => setIsTapRevealed(true),
   });
@@ -378,7 +381,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
     dirX: ResizeDirection,
     dirY: ResizeDirection,
   ) => {
-    if (event.button !== 0 || widget.locked || mode === 'print') return;
+    if (event.button !== 0 || widget.locked || mode === 'print' || layoutLocked) return;
     event.preventDefault();
     event.stopPropagation();
     cancelResize();
@@ -683,6 +686,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
       case 'DICE_ROLLER': return <DiceRollerWidget {...props} sheetScale={scale} />;
       case 'DICE_TRAY': return <DiceTrayWidget {...props} sheetScale={scale} />;
       case 'SPELL_SLOT': return <SpellSlotWidget {...props} />;
+      case 'ACTIONS': return <ActionsWidget {...props} />;
       case 'IMAGE': return <ImageWidget {...props} />;
       case 'POOL': return <PoolWidget {...props} />;
       case 'TOGGLE': return <ToggleWidget {...props} />;
@@ -726,7 +730,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
 
   const showControls = isHovered || isSelected;
   const showSelection = isSelected && mode !== 'print' && !isGuestOnTableBoard;
-  const canArrange = mode !== 'print' && !widget.locked && !isGuestOnTableBoard;
+  const canArrange = mode !== 'print' && !widget.locked && !isGuestOnTableBoard && !layoutLocked;
   const showTapBar = isTapRevealed && canArrange;
   const showMenuTrigger = mode !== 'print' && !isGuestOnTableBoard && menuAllowed && (isSelected || menu !== null || isMenuTutorialTarget);
   const position = resizePreview ?? followPreview ?? widget;
@@ -947,8 +951,8 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
             </>
           )}
 
-          <div ref={contentRef} className={`widget-content ${mode !== 'print' && widget.autoStack?.allowScroll ? 'widget-content--scrollable' : ''} ${mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && widget.type !== 'LABEL' ? 'widget-content--editable-header' : ''} ${mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && hasInlineWidgetHeader ? 'widget-content--progress-inline-edit' : ''} ${isWidgetHeaderHidden ? 'widget-content--header-hidden' : ''}`}>
-            {mode !== 'print' && !isGuestOnTableBoard && hasEditableWidgetHeader && widget.type !== 'LABEL' && (
+          <div ref={contentRef} className={`widget-content ${mode !== 'print' && widget.autoStack?.allowScroll ? 'widget-content--scrollable' : ''} ${mode !== 'print' && !isGuestOnTableBoard && !layoutLocked && hasEditableWidgetHeader && widget.type !== 'LABEL' ? 'widget-content--editable-header' : ''} ${mode !== 'print' && !isGuestOnTableBoard && !layoutLocked && hasEditableWidgetHeader && hasInlineWidgetHeader ? 'widget-content--progress-inline-edit' : ''} ${isWidgetHeaderHidden ? 'widget-content--header-hidden' : ''} ${layoutLocked ? 'widget-content--layout-locked' : ''}`}>
+            {mode !== 'print' && !isGuestOnTableBoard && !layoutLocked && hasEditableWidgetHeader && widget.type !== 'LABEL' && (
               <Tooltip content={`Edit ${widget.data.label || 'widget'}`}>
                 <button
                   type="button"

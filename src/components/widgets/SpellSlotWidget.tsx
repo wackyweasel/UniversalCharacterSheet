@@ -3,6 +3,7 @@ import { InlineFormulaText } from '../InlineFormulaText';
 import { createPortal } from 'react-dom';
 import { SpellLevel, Widget } from '../../types';
 import { useStore } from '../../store/useStore';
+import { useLayoutLocked } from '../../hooks/useLayoutLocked';
 import { addTimelineEvent } from '../../store/useTimelineStore';
 import { Tooltip } from '../Tooltip';
 import { MinusIcon, PlusIcon, ResetIcon, TrashIcon, XIcon } from '../icons';
@@ -161,7 +162,8 @@ export default function SpellSlotWidget({ widget, mode, width, height }: Props) 
   const isPrintMode = mode === 'print';
   const [showManager, setShowManager] = useState(false);
   const { label, spellLevels = [{ level: 1, max: 4, used: 0 }], fillColor, spellSlotShape = 'circle', spellSlotSize = 20, spellSlotHorizontalSpacing = 4, spellSlotVerticalSpacing = 4, showResetButton = true, dynamicLayout = true } = widget.data;
-  const showFieldControls = widget.data.showFieldControls !== false && !isPrintMode;
+  const layoutLocked = useLayoutLocked();
+  const showFieldControls = widget.data.showFieldControls !== false && !isPrintMode && !layoutLocked;
   const normalizedSpellSlotSize = Math.max(12, Math.min(40, spellSlotSize));
   const normalizedHorizontalSpacing = Math.max(0, Math.min(16, spellSlotHorizontalSpacing));
   const normalizedVerticalSpacing = Math.max(0, Math.min(16, spellSlotVerticalSpacing));

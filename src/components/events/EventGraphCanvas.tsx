@@ -112,6 +112,49 @@ const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
 const JUMP_HINT = 'Drag to any step to jump there';
 const REMOVE_JUMP_HINT = 'Remove this jump';
 
+/** Pointed hexagon matching the node's box; left and right vertices meet the side handles. */
+function hexagonPoints(width: number, height: number, tip = 24, inset = 1): string {
+  const midY = height / 2;
+  return [
+    `${tip},${inset}`,
+    `${width - tip},${inset}`,
+    `${width - inset},${midY}`,
+    `${width - tip},${height - inset}`,
+    `${tip},${height - inset}`,
+    `${inset},${midY}`,
+  ].join(' ');
+}
+
+/** Chamfered octagon (stop-sign shape); all four midpoints sit on flat edges where links attach. */
+function octagonPoints(width: number, height: number, chamfer: number, inset = 1): string {
+  const cut = Math.max(0, Math.min(chamfer, width / 3, height / 2 - inset));
+  return [
+    `${inset + cut},${inset}`,
+    `${width - inset - cut},${inset}`,
+    `${width - inset},${inset + cut}`,
+    `${width - inset},${height - inset - cut}`,
+    `${width - inset - cut},${height - inset}`,
+    `${inset + cut},${height - inset}`,
+    `${inset},${height - inset - cut}`,
+    `${inset},${inset + cut}`,
+  ].join(' ');
+}
+
+function NodeShape({ kind, width, height, chamfer = 10 }: { kind: 'hexagon' | 'octagon'; width: number; height: number; chamfer?: number }) {
+  return (
+    <svg className="event-node__shape" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {kind === 'hexagon' ? (
+        <polygon className="event-node__shape-outer" points={hexagonPoints(width, height)} />
+      ) : (
+        <>
+          <polygon className="event-node__shape-outer" points={octagonPoints(width, height, chamfer, 1)} />
+          <polygon className="event-node__shape-inner" points={octagonPoints(width, height, chamfer - 1.5, 4.5)} />
+        </>
+      )}
+    </svg>
+  );
+}
+
 /** Where a link can be dropped on a node: all over it, but only while a jump is being dragged that can land there. */
 function DropHandle({ nodeId, entry }: { nodeId: string; entry: Position }) {
   const ui = useContext(GraphUiContext);
@@ -123,20 +166,75 @@ function CardNode({ data }: NodeProps<FlowNode>) {
   const ports = usePorts();
   const { graph, pill, tone, icon, text, blank, problem } = data;
   const isCondition = graph.kind === 'condition';
+  const isTerminal = !!graph.terminal;
   const branches = isCondition || !!graph.branchStepId;
   const exitId: GraphSide | undefined = branches ? 'yes' : undefined;
-  const exitJump = ui.canJumpFrom(graph.id, exitId);
+  const exitJump = !isTerminal && ui.canJumpFrom(graph.id, exitId);
   const sideJump = branches && ui.canJumpFrom(graph.id, 'no');
+  const otherwise = graph.kind === 'effect' && graph.side === 'no';
+  const landing = ui.isJumpTarget(graph.id);
+
+  if (isTerminal) {
+    return (
+      <div
+        className={`event-node event-node--shaped event-node--terminal ${otherwise ? 'event-node--otherwise' : ''} ${problem ? 'event-node--problem' : ''} ${landing ? 'event-node--landing' : ''}`}
+        title={problem}
+      >
+        <DropHandle nodeId={graph.id} entry={ports.entry} />
+        <NodeShape kind="octagon" width={graph.width} height={graph.height} chamfer={13} />
+        <span className="event-node__terminal-content">
+          <span className="event-node__terminal-icon" aria-hidden="true">{problem ? '⚠️' : icon}</span>
+          <span className="event-node__terminal-text">{text}</span>
+        </span>
+      </div>
+    );
+  }
+
+  if (branches) {
+    return (
+      <div
+        className={`event-node event-node--shaped event-node--branch event-node--${graph.kind} ${otherwise ? 'event-node--otherwise' : ''} ${problem ? 'event-node--problem' : ''} ${landing ? 'event-node--landing' : ''}`}
+        title={problem}
+      >
+        {graph.kind !== 'trigger' && <DropHandle nodeId={graph.id} entry={ports.entry} />}
+        <NodeShape kind="hexagon" width={graph.width} height={graph.height} />
+        <span className="event-node__branch-content">
+          <span className="event-node__branch-header">
+            <span className="event-node__branch-icon" aria-hidden="true">{problem ? '⚠️' : icon}</span>
+            <span className={`event-flow__pill event-flow__pill--${tone} event-node__pill`}>{pill}</span>
+          </span>
+          <span className={`event-node__text ${blank ? 'event-node__text--blank' : isCondition ? 'event-node__text--formula' : ''}`}>{text}</span>
+        </span>
+        <Handle
+          type="source"
+          position={ports.exit}
+          id={exitId}
+          isConnectable={exitJump}
+          className={exitJump ? 'event-handle--jump' : undefined}
+          title={exitJump ? JUMP_HINT : undefined}
+        />
+        <Handle
+          type="source"
+          position={ports.side}
+          id="no"
+          isConnectable={sideJump}
+          className={sideJump ? 'event-handle--jump' : undefined}
+          title={sideJump ? JUMP_HINT : undefined}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`event-node event-node--${graph.kind} ${graph.kind === 'effect' && graph.side === 'no' ? 'event-node--otherwise' : ''} ${problem ? 'event-node--problem' : ''} ${ui.isJumpTarget(graph.id) ? 'event-node--landing' : ''}`}
+      className={`event-node event-node--${graph.kind} ${otherwise ? 'event-node--otherwise' : ''} ${problem ? 'event-node--problem' : ''} ${landing ? 'event-node--landing' : ''}`}
       title={problem}
     >
       {graph.kind !== 'trigger' && <DropHandle nodeId={graph.id} entry={ports.entry} />}
       <span className="event-node__icon" aria-hidden="true">{problem ? '⚠️' : icon}</span>
       <span className="min-w-0 flex-1">
         <span className={`event-flow__pill event-flow__pill--${tone} event-node__pill`}>{pill}</span>
-        <span className={`event-node__text ${blank ? 'event-node__text--blank' : isCondition ? 'event-node__text--formula' : ''}`}>{text}</span>
+        <span className={`event-node__text ${blank ? 'event-node__text--blank' : ''}`}>{text}</span>
       </span>
       <Handle
         type="source"
@@ -146,16 +244,6 @@ function CardNode({ data }: NodeProps<FlowNode>) {
         className={exitJump ? 'event-handle--jump' : undefined}
         title={exitJump ? JUMP_HINT : undefined}
       />
-      {branches && (
-        <Handle
-          type="source"
-          position={ports.side}
-          id="no"
-          isConnectable={sideJump}
-          className={sideJump ? 'event-handle--jump' : undefined}
-          title={sideJump ? JUMP_HINT : undefined}
-        />
-      )}
     </div>
   );
 }
@@ -204,14 +292,16 @@ function JoinNode({ id }: NodeProps<FlowNode>) {
 function EndNode({ id, data }: NodeProps<FlowNode>) {
   const ui = useContext(GraphUiContext);
   const ports = usePorts();
-  const stops = data.graph.kind === 'stop';
+  const { graph } = data;
+  const stops = graph.kind === 'stop';
   return (
     <div
       className={`event-node-end ${stops ? 'event-node-end--stop' : ''} ${ui.isJumpTarget(id) ? 'event-node--landing' : ''}`}
       title={stops ? 'The event stops here when the condition is false' : undefined}
     >
       {stops ? <Handle type="target" position={ports.entry} isConnectable={false} /> : <DropHandle nodeId={id} entry={ports.entry} />}
-      {stops ? 'Stop' : 'End'}
+      <NodeShape kind="octagon" width={graph.width} height={graph.height} chamfer={10} />
+      <span className="event-node-end__label">{stops ? 'Stop' : 'End'}</span>
     </div>
   );
 }
@@ -384,13 +474,14 @@ function Canvas({ character, draft, graph, selectedId, problems, reveal, canDrag
   const nodes = useMemo<FlowNode[]>(() => graph.nodes.map((node) => {
     const dragged = drag?.id === node.id;
     const problem = problems.get(node.id)?.join('\n');
+    const savedSize = measured[node.id];
     const base = {
       id: node.id,
       type: node.kind,
       position: dragged ? { x: drag.x, y: drag.y } : { x: node.x, y: node.y },
       width: node.width,
       height: node.height,
-      measured: measured[node.id],
+      measured: savedSize?.width === node.width && savedSize?.height === node.height ? savedSize : undefined,
       deletable: false,
     };
     const passive = { ...base, selectable: false, draggable: false, focusable: false, data: { graph: node, problem } };
@@ -530,12 +621,13 @@ function Canvas({ character, draft, graph, selectedId, problems, reveal, canDrag
     showStart();
   });
 
-  // A roll that gains or loses its target number, or a side that gains or loses a place to jump from, gains or loses handles, which React Flow only measures again when told.
+  // A roll that gains or loses its target number, an effect toggled to/from End, or a side that gains or loses a place to jump from, changes size or handles, which React Flow only measures again when told.
   const branchKey = graph.nodes.filter((node) => node.branchStepId).map((node) => node.id).join(',');
+  const terminalKey = graph.nodes.filter((node) => node.terminal).map((node) => node.id).join(',');
   const jumpKeys = graph.jumpSources.map((source) => jumpKey(source.nodeId, source.handle)).join(',');
   useLayoutEffect(() => {
     updateNodeInternals(graph.nodes.map((node) => node.id));
-  }, [branchKey, jumpKeys]);
+  }, [branchKey, terminalKey, jumpKeys]);
 
   // Keeps the graph in the middle when the room for it changes width, as when a phone is turned.
   useEffect(() => {
@@ -572,8 +664,8 @@ function Canvas({ character, draft, graph, selectedId, problems, reveal, canDrag
     const from = drag?.id === node.id ? drag.from : findEffect(draft.steps, effectId);
     setDrag({ id: node.id, x: node.position.x, y: node.position.y, from });
     // Measured from where the node's link comes in, so the "+" it would take stays in sight ahead of it.
-    const anchorX = node.position.x + (down ? GRAPH_SIZES.nodeWidth / 2 : 0);
-    const anchorY = node.position.y + (down ? 0 : GRAPH_SIZES.nodeHeight / 2);
+    const anchorX = node.position.x + (down ? node.data.graph.width / 2 : 0);
+    const anchorY = node.position.y + (down ? 0 : node.data.graph.height / 2);
     let nearest: GraphEdge | null = null;
     let distance = DROP_RADIUS;
     for (const link of graph.edges) {

@@ -9,6 +9,7 @@ import {
   END_NODE_ID,
   getEffectBranches,
   getRollBranches,
+  GRAPH_SIZES,
   hasStepsAfter,
   insertCondition,
   isYesNoBranch,
@@ -381,6 +382,9 @@ describe('layoutEventGraph', () => {
     const steps = [{ id: 'a', effects: [effect('1'), { id: 'x', kind: 'event.end' }] }];
     const { nodes, edges } = layoutEventGraph(steps);
     expect(nodes.map((node) => node.id)).toEqual([TRIGGER_NODE_ID, effectNodeId('1'), effectNodeId('x')]);
+    expect(nodes[1]).toMatchObject({ width: GRAPH_SIZES.nodeWidth, height: GRAPH_SIZES.nodeHeight });
+    expect(nodes[1].terminal).toBeUndefined();
+    expect(nodes[2]).toMatchObject({ terminal: true, width: GRAPH_SIZES.endEffectWidth, height: GRAPH_SIZES.endEffectHeight });
     expect(edges.map((edge) => edge.target)).toEqual([effectNodeId('1'), effectNodeId('x')]);
     expect(edges.every((edge) => edge.source !== effectNodeId('x'))).toBe(true);
   });

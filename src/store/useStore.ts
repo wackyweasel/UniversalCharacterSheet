@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
+import { createDefaultActionTypes } from '../utils/actions';
 import { Character, CharacterEvent, CharacterVariable, InventoryItem, ItemEffect, TimedEffect, Widget, WidgetAutoStackOptions, WidgetData, WidgetType, Sheet } from '../types';
 import { CharacterPreset } from '../presets';
 import { getCoveringSnapshotId, useUndoStore } from './useUndoStore';
@@ -1048,11 +1049,11 @@ export const useStore = create<StoreState>((rawSet, get) => {
         const DEFAULT_WIDTH = 200;
         const DEFAULT_HEIGHT = 120;
         const newWidgetWidth = snapWidgetDimension(
-          type === 'GRID_MAP' ? 640 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : DEFAULT_WIDTH,
+          type === 'GRID_MAP' ? 640 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 300 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.width : type === 'PROGRESS_CLOCK' ? 360 : type === 'DECK_OF_CARDS' ? 150 : type === 'LABEL' ? 160 : type === 'TOGGLE' ? 140 : type === 'THRESHOLD_TRACK' ? 280 : type === 'XP_LEVEL' ? 240 : type === 'SKILL_TREE' ? 440 : type === 'DICE_POOL' ? 260 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 300 : DEFAULT_WIDTH,
           DEFAULT_WIDTH,
         ) ?? DEFAULT_WIDTH;
         const newWidgetHeight = snapWidgetDimension(
-          type === 'GRID_MAP' ? 460 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : DEFAULT_HEIGHT,
+          type === 'GRID_MAP' ? 460 : type === 'INVENTORY' || type === 'COMPENDIUM' ? 180 : type === 'INVENTORY_SLOTS' ? INVENTORY_SLOTS_DEFAULT_SIZE.height : type === 'DECK_OF_CARDS' ? 210 : type === 'PROGRESS_CLOCK' ? 180 : type === 'LABEL' ? 30 : type === 'TOGGLE' ? 50 : type === 'WALLET' ? 140 : type === 'THRESHOLD_TRACK' || type === 'XP_LEVEL' ? 100 : type === 'SKILL_TREE' ? 190 : type === 'DICE_POOL' ? 230 : type === 'CALENDAR' ? 340 : type === 'ACTIONS' ? 120 : DEFAULT_HEIGHT,
           DEFAULT_HEIGHT,
         ) ?? DEFAULT_HEIGHT;
         const GAP = 20;
@@ -1169,6 +1170,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
             'SKILL_TREE': 'Skills',
             'DICE_POOL': 'Dice pool',
             'CALENDAR': 'Calendar',
+            'ACTIONS': 'Actions',
           };
           return defaultLabels[widgetType] || '';
         };
@@ -1200,6 +1202,7 @@ export const useStore = create<StoreState>((rawSet, get) => {
               clockLayout: 'auto' as const,
               clockSize: 100,
             } : {}),
+            ...(type === 'ACTIONS' ? { actionTypes: createDefaultActionTypes(), actionsShowNames: true, actionsShowCounts: true } : {}),
             ...(type === 'POOL' ? {
               poolResources: [{ name: 'Resource 1', max: 5, current: 5, style: 'dots' }],
               showPoolCount: false,

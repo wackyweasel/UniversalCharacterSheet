@@ -117,6 +117,7 @@ function writeWidgetLabel(widget: Widget, label: string, value: FormulaValue): W
   results.push(['xpLevels', writeItems(data.xpLevels, [['xpLabel', 'xp', 'xpFormula', 'number']], label, value)]);
   results.push(['dicePoolComponents', writeItems(data.dicePoolComponents, [['diceLabel', 'dice', 'diceFormula', 'number']], label, value)]);
   results.push(['poolResources', writeItems(data.poolResources, [['currentLabel', 'current', 'currentFormula', 'number'], ['maxLabel', 'max', 'maxFormula', 'number']], label, value)]);
+  results.push(['actionTypes', writeItems(data.actionTypes, [['currentLabel', 'current', 'currentFormula', 'number'], ['maxLabel', 'max', 'maxFormula', 'number']], label, value)]);
   results.push(['initiativePool', writeItems(data.initiativePool, [['flatBonusLabel', 'flatBonus', 'flatBonusFormula', 'number']], label, value)]);
   results.push(['diceGroups', writeItems(data.diceGroups, [['countLabel', 'count', 'countFormula', 'number']], label, value)]);
   results.push(['toggleItems', writeNamedFlags(data.toggleItems, 'active', label, value)]);

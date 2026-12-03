@@ -178,6 +178,7 @@ function mapWidgetLabels(widget: Widget, mapper: SlotMapper): WidgetData {
   assign('skillNodes', mapItems(data.skillNodes, [['unlockedLabel', null, 'Unlocked']], itemName('name', 'Skill'), mapper));
   assign('dicePoolComponents', mapItems(data.dicePoolComponents, [['diceLabel', 'diceFormula', 'Dice']], itemName('name', 'Trait'), mapper));
   assign('poolResources', mapItems(data.poolResources, [['currentLabel', 'currentFormula', 'Current'], ['maxLabel', 'maxFormula', 'Max']], itemName('name', 'Resource'), mapper));
+  assign('actionTypes', mapItems(data.actionTypes, [['currentLabel', 'currentFormula', 'Left'], ['maxLabel', 'maxFormula', 'Max']], itemName('name', 'Action'), mapper));
   assign('mixedFields', mapItems(data.mixedFields, [
     ['valueLabel', 'valueFormula', ''],
     ['currentLabel', 'currentFormula', 'Current'],

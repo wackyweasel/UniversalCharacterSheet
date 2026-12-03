@@ -27,6 +27,7 @@ const LONG_PRESS_EXCLUDED_SELECTOR = [
   '[data-card-deck-grab-all-widget-id]',
   '.drag-handle',
   '.widget-menu-trigger',
+  '[data-long-press-menu="true"]',
 ].join(', ');
 
 let activeTouchCount = 0;

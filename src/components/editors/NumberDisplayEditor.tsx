@@ -6,9 +6,11 @@ import { TooltipEditButton } from './TooltipEditButton';
 import { Tooltip } from '../Tooltip';
 import { TrashIcon } from '../icons';
 import { Plus, Trash2 } from 'lucide-react';
-import { DEFAULT_MODIFIER_RANGES, formatSignedNumber, getModifierForValue, getModifierRangeIssue } from '../../utils/modifierRanges';
+import { DEFAULT_MODIFIER_RANGES, formatSignedNumber, getModifierForValue, getModifierRangeIssue, SECONDARY_PRIMARY_LABEL } from '../../utils/modifierRanges';
 import { formatNumberWithSign } from '../../utils/numberFormatting';
 import { CollapsibleSection } from './CollapsibleSection';
+import { useStore } from '../../store/useStore';
+import { FormulaEditorDialog } from '../FormulaEditorDialog';
 
 // Keeps a text draft so the field can be fully erased while typing; only valid numbers are committed.
 function ModifierRangeInput({ value, onCommit, ...props }: { value: number; onCommit: (value: number) => void; 'aria-label': string; className: string }) {
@@ -39,6 +41,13 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
   const numberBoxDynamic = widget.data.numberBoxDynamic ?? true;
   const showSecondaryNumbers = widget.data.showSecondaryDisplayNumbers ?? false;
   const automaticModifiers = widget.data.secondaryDisplayAutoCompute ?? false;
+  const formulaMode = widget.data.secondaryDisplayAutoMode === 'formula';
+  const tableMode = automaticModifiers && !formulaMode;
+  const secondaryFormula = widget.data.secondaryDisplayFormula ?? '';
+  const [showSecondaryFormula, setShowSecondaryFormula] = useState(false);
+  const characters = useStore((state) => state.characters);
+  const activeCharacterId = useStore((state) => state.activeCharacterId);
+  const character = characters.find((item) => item.id === activeCharacterId);
   const modifierRanges = widget.data.secondaryDisplayModifierRanges ?? DEFAULT_MODIFIER_RANGES;
   const modifierRangeIssue = getModifierRangeIssue(modifierRanges);
   const [newItemLabel, setNewItemLabel] = useState('');
@@ -84,7 +93,7 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
   const updateItemValue = (index: number, value: number, showPositiveSign?: boolean) => {
     const updated = [...displayNumbers] as DisplayNumber[];
     const item = updated[index];
-    const modifier = automaticModifiers
+    const modifier = tableMode
       ? getModifierForValue(value, modifierRanges) ?? 0
       : undefined;
     updated[index] = {
@@ -121,7 +130,14 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
     updateData({
       secondaryDisplayAutoCompute: enabled,
       secondaryDisplayModifierRanges: ranges,
-      ...(enabled ? { displayNumbers: applyModifierRanges(displayNumbers as DisplayNumber[], ranges) } : {}),
+      ...(enabled && !formulaMode ? { displayNumbers: applyModifierRanges(displayNumbers as DisplayNumber[], ranges) } : {}),
+    });
+  };
+
+  const setAutomaticMode = (mode: 'table' | 'formula') => {
+    updateData({
+      secondaryDisplayAutoMode: mode,
+      ...(mode === 'table' ? { displayNumbers: applyModifierRanges(displayNumbers as DisplayNumber[], modifierRanges) } : {}),
     });
   };
 
@@ -417,11 +433,50 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
                 />
                 <span>
                   <span className="block text-sm font-medium text-theme-ink">Automatic modifiers</span>
-                  <span className="block text-xs text-theme-muted">Use one score table for every secondary number in this widget.</span>
+                  <span className="block text-xs text-theme-muted">Compute every secondary number in this widget from its primary value.</span>
                 </span>
               </label>
 
               {automaticModifiers && (
+                <div className="flex gap-1" role="radiogroup" aria-label="Automatic modifier source">
+                  {(['table', 'formula'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={formulaMode === (mode === 'formula')}
+                      onClick={() => setAutomaticMode(mode)}
+                      className={`flex-1 rounded-button border px-2 py-1 text-xs font-medium transition-colors ${
+                        formulaMode === (mode === 'formula')
+                          ? 'border-theme-accent bg-theme-accent text-theme-paper'
+                          : 'border-theme-border text-theme-muted hover:border-theme-accent hover:text-theme-ink'
+                      }`}
+                    >
+                      {mode === 'table' ? 'Score table' : 'Formula'}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {automaticModifiers && formulaMode && (
+                <div className="rounded-theme border border-theme-border bg-theme-paper p-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSecondaryFormula(true)}
+                    className="flex w-full items-center gap-2 rounded-theme border border-theme-border px-2 py-1.5 text-left text-xs hover:border-theme-accent"
+                  >
+                    <span className="italic font-bold text-theme-muted">fx</span>
+                    <span className={`min-w-0 flex-1 truncate font-mono ${secondaryFormula ? 'text-theme-ink' : 'text-theme-muted'}`}>
+                      {secondaryFormula || 'Set formula'}
+                    </span>
+                  </button>
+                  <p className="mt-1.5 text-xs text-theme-muted">
+                    Use <span className="font-mono">@{SECONDARY_PRIMARY_LABEL}</span> for each number's primary value, e.g. <span className="font-mono">floor((@{SECONDARY_PRIMARY_LABEL} - 10) / 2)</span>.
+                  </p>
+                </div>
+              )}
+
+              {tableMode && (
                 <div className="rounded-theme border border-theme-border bg-theme-paper p-2">
               <div className="mb-1.5 grid grid-cols-[1fr_1fr_1fr_28px] gap-1 text-[10px] font-medium uppercase text-theme-muted">
                 <span>Score from</span>
@@ -657,6 +712,26 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
           </button>
         </form>
       </CollapsibleSection>
+      {showSecondaryFormula && (
+        <FormulaEditorDialog
+          formula={secondaryFormula}
+          character={character}
+          contextLabels={{
+            title: 'Per-number value',
+            description: 'Stands for the primary value of the number being computed.',
+            labels: [SECONDARY_PRIMARY_LABEL],
+          }}
+          onApply={(next) => {
+            updateData({ secondaryDisplayFormula: next });
+            setShowSecondaryFormula(false);
+          }}
+          onClear={secondaryFormula ? () => {
+            updateData({ secondaryDisplayFormula: undefined });
+            setShowSecondaryFormula(false);
+          } : undefined}
+          onCancel={() => setShowSecondaryFormula(false)}
+        />
+      )}
     </div>
   );
 }

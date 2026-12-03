@@ -1773,6 +1773,11 @@ button.dice-result__die--selectable:hover {
     width: 18px;
   }
 
+  /* Spell slots and actions keep their reset button; the widget hides only its add/manage button itself. */
+  .widget-content--layout-locked .widget-structure-controls:not(.spell-slot-widget__controls):not(.actions-widget__controls) {
+    display: none;
+  }
+
   .widget-content.widget-content--editable-header .widget-header,
   .widget-content.widget-content--editable-header .widget-structure-header {
     padding-right: 20px;
@@ -4846,6 +4851,7 @@ button.event-flow__line:hover {
 }
 
 .event-node {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
@@ -4866,11 +4872,6 @@ button.event-flow__line:hover {
   border-color: var(--color-accent);
 }
 
-.event-node--condition {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--color-accent) 70%, transparent);
-}
-
 .event-node--otherwise {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--color-ink) 40%, transparent);
@@ -4880,8 +4881,85 @@ button.event-flow__line:hover {
   border-color: rgb(245 158 11 / 0.8);
 }
 
+/* Non-rectangular nodes (pointed-hexagon conditions/branches and octagonal End nodes) draw their outline in SVG. */
+.event-node--shaped {
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+.event-node--branch {
+  padding: 0.375rem 1.875rem;
+}
+
+.event-node--terminal {
+  padding: 0.375rem 1.25rem;
+}
+
+.event-node__shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--color-ink) 16%, transparent));
+  transition: filter 150ms;
+}
+
+.event-node__shape-outer {
+  fill: var(--color-paper);
+  stroke: color-mix(in srgb, var(--color-ink) 32%, transparent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: fill 150ms, stroke 150ms, stroke-width 150ms;
+}
+
+.event-node__shape-inner {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-ink) 24%, transparent);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  transition: stroke 150ms;
+}
+
+.event-node--condition .event-node__shape-outer {
+  fill: color-mix(in srgb, var(--color-accent) 9%, var(--color-paper));
+  stroke: color-mix(in srgb, var(--color-accent) 75%, transparent);
+}
+
+.event-node--branch.event-node--otherwise .event-node__shape-outer {
+  stroke: color-mix(in srgb, var(--color-ink) 42%, transparent);
+  stroke-dasharray: 5 3;
+}
+
+.event-node--terminal .event-node__shape-outer {
+  fill: color-mix(in srgb, var(--color-ink) 7%, var(--color-paper));
+  stroke: color-mix(in srgb, var(--color-ink) 42%, transparent);
+}
+
+.event-node--terminal .event-node__shape-inner {
+  stroke: color-mix(in srgb, var(--color-ink) 22%, transparent);
+}
+
+.event-node--terminal.event-node--otherwise .event-node__shape-outer {
+  stroke-dasharray: 5 3;
+}
+
+.event-node--shaped.event-node--problem .event-node__shape-outer {
+  stroke: rgb(245 158 11 / 0.85);
+}
+
 .event-graph .react-flow__node:hover .event-node {
   border-color: var(--color-accent);
+}
+
+.event-graph .react-flow__node:hover .event-node--shaped .event-node__shape-outer {
+  stroke: var(--color-accent);
 }
 
 .event-graph .react-flow__node:focus-visible {
@@ -4895,9 +4973,83 @@ button.event-flow__line:hover {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
+.event-graph .react-flow__node.selected .event-node--shaped,
+.event-graph .react-flow__node:focus-visible .event-node--shaped {
+  border: 0;
+  box-shadow: none;
+}
+
+.event-graph .react-flow__node.selected .event-node--shaped .event-node__shape,
+.event-graph .react-flow__node:focus-visible .event-node--shaped .event-node__shape {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color-accent) 55%, transparent));
+}
+
+.event-graph .react-flow__node.selected .event-node--shaped .event-node__shape-outer,
+.event-graph .react-flow__node:focus-visible .event-node--shaped .event-node__shape-outer {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+
 .event-graph .react-flow__node.dragging .event-node {
   opacity: 0.85;
   box-shadow: 0 8px 20px color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+
+.event-graph .react-flow__node.dragging .event-node--shaped {
+  box-shadow: none;
+}
+
+.event-graph .react-flow__node.dragging .event-node--shaped .event-node__shape {
+  filter: drop-shadow(0 8px 14px color-mix(in srgb, var(--color-ink) 35%, transparent));
+}
+
+.event-node__branch-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+}
+
+.event-node__branch-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+.event-node__branch-icon {
+  flex: none;
+  font-size: 0.9375rem;
+  line-height: 1;
+}
+
+.event-node__terminal-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-width: 0;
+}
+
+.event-node__terminal-icon {
+  flex: none;
+  font-size: 0.9375rem;
+  line-height: 1;
+}
+
+.event-node__terminal-text {
+  font-family: var(--font-heading);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .event-node__icon {
@@ -4980,14 +5132,12 @@ button.event-flow__line:hover {
 }
 
 .event-node-end {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  border: 1px solid color-mix(in srgb, var(--color-ink) 25%, transparent);
-  border-radius: 9999px;
-  background: var(--color-paper);
   color: var(--color-muted);
   font-family: var(--font-heading);
   font-size: 10px;
@@ -4996,8 +5146,22 @@ button.event-flow__line:hover {
   text-transform: uppercase;
 }
 
-.event-node-end--stop {
-  border-style: dashed;
+.event-node-end .event-node__shape-outer {
+  fill: color-mix(in srgb, var(--color-ink) 6%, var(--color-paper));
+  stroke: color-mix(in srgb, var(--color-ink) 34%, transparent);
+}
+
+.event-node-end .event-node__shape-inner {
+  stroke: color-mix(in srgb, var(--color-ink) 18%, transparent);
+}
+
+.event-node-end--stop .event-node__shape-outer {
+  stroke-dasharray: 4 3;
+}
+
+.event-node-end__label {
+  position: relative;
+  z-index: 1;
 }
 
 .event-link--otherwise {
@@ -5019,7 +5183,7 @@ button.event-flow__line:hover {
   border-radius: 9999px;
   background: var(--color-paper);
   cursor: crosshair;
-  z-index: 1;
+  z-index: 2;
   opacity: 0;
   transition: opacity 120ms;
 }
@@ -5065,6 +5229,23 @@ button.event-flow__line:hover {
 .event-node--landing {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+
+.event-node--shaped.event-node--landing,
+.event-node-end.event-node--landing {
+  border: 0;
+  box-shadow: none;
+}
+
+.event-node--shaped.event-node--landing .event-node__shape,
+.event-node-end.event-node--landing .event-node__shape {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 50%, transparent));
+}
+
+.event-node--shaped.event-node--landing .event-node__shape-outer,
+.event-node-end.event-node--landing .event-node__shape-outer {
+  stroke: var(--color-accent);
+  stroke-width: 2;
 }
 
 .event-link__remove {
@@ -5226,6 +5407,9 @@ button.event-flow__line:hover {
   .event-editor__chip,
   .event-graph,
   .event-node,
+  .event-node__shape,
+  .event-node__shape-outer,
+  .event-node__shape-inner,
   .event-node-add,
   .event-link__add,
   .event-editor__direction button {

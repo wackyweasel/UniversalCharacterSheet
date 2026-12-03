@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import type { Sheet as CharacterSheet, Widget } from '../types';
 import { useStore } from '../store/useStore';
+import { useLayoutLocked } from '../hooks/useLayoutLocked';
 import { useTemplateStore } from '../store/useTemplateStore';
 import { isTutorialStep, useTutorialStore } from '../store/useTutorialStore';
 import { Tooltip } from './Tooltip';
@@ -76,6 +77,7 @@ const samePosition = (a: MenuPosition | null, b: MenuPosition | null) => (
 
 export default function WidgetOptionsMenu({ widget, anchorRef, point, onClose, onEdit, onConvert, hideGroupActions = false }: Props) {
   const removeWidget = useStore((state) => state.removeWidget);
+  const layoutLocked = useLayoutLocked();
   const cloneWidget = useStore((state) => state.cloneWidget);
   const detachWidgets = useStore((state) => state.detachWidgets);
   const toggleWidgetLock = useStore((state) => state.toggleWidgetLock);
@@ -440,7 +442,7 @@ export default function WidgetOptionsMenu({ widget, anchorRef, point, onClose, o
               </div>
             )
           )}
-          {widget.groupId && !hideGroupActions && (
+          {widget.groupId && !hideGroupActions && !layoutLocked && (
             <Tooltip content="Remove this widget from its current group" placement="left">
               <button
                 className="w-full px-3 py-2 text-left text-sm text-theme-ink hover:bg-theme-accent hover:text-theme-paper transition-colors flex items-center gap-2"
@@ -649,6 +651,7 @@ export default function WidgetOptionsMenu({ widget, anchorRef, point, onClose, o
               </div>
             )
           )}
+          {!layoutLocked && (
           <Tooltip content="Break apart this group into individual widgets" placement="left">
             <button
               className="w-full px-3 py-2 text-left text-sm text-theme-ink hover:bg-theme-accent hover:text-theme-paper transition-colors flex items-center gap-2"
@@ -662,6 +665,7 @@ export default function WidgetOptionsMenu({ widget, anchorRef, point, onClose, o
               Detach All
             </button>
           </Tooltip>
+          )}
           <div className="border-t border-theme-border" />
           {!showGroupDeleteConfirm ? (
             <Tooltip content="Delete every widget in this group" placement="left">

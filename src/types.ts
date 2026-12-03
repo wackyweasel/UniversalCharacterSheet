@@ -41,7 +41,8 @@ export type WidgetType =
   | 'XP_LEVEL'
   | 'SKILL_TREE'
   | 'DICE_POOL'
-  | 'CALENDAR';
+  | 'CALENDAR'
+  | 'ACTIONS';
 
 export type GridMapGridType = 'square' | 'hex' | 'free';
 
@@ -233,7 +234,7 @@ export type NumericTargetCollection =
   | 'clockItems' | 'trackThresholds' | 'xpLevels' | 'dicePoolComponents'
   | 'diceGroups' | 'initiativePool' | 'rollTableItems' | 'inventorySlots'
   | 'inventoryItems' | 'inventoryFields' | 'tableCells' | 'spellLevels'
-  | 'stepDiceItems' | 'walletCurrencies' | 'skillNodes';
+  | 'stepDiceItems' | 'walletCurrencies' | 'skillNodes' | 'actionTypes';
 
 export type NumericTargetReference =
   | { kind: 'variable'; variableId: string }
@@ -488,6 +489,25 @@ export interface ProgressClockItem {
   fillColor?: string;
 }
 
+/** One kind of per-turn action (action, bonus action, reaction...) tracked by the Actions widget. */
+export interface ActionType {
+  id: string;
+  name: string;
+  /** Actions of this type per turn. */
+  max: number;
+  /** Actions of this type still available. */
+  current: number;
+  /** A built-in icon key (see utils/actionIcons) or any emoji / short text. */
+  icon?: string;
+  color?: string;
+  maxLabel?: string;
+  maxFormula?: string;
+  currentLabel?: string;
+  currentFormula?: string;
+  /** Whether the Initiative Tracker auto refill restores this type (undefined = true). */
+  autoRefill?: boolean;
+}
+
 export interface TrackThreshold {
   id: string;
   name: string;
@@ -633,6 +653,20 @@ export interface WidgetData {
   clockLabelPosition?: 'above' | 'below';
   clockCounterClockwise?: boolean;
   clockStartAngle?: number;
+  // Actions
+  actionTypes?: ActionType[];
+  /** Show the action type names next to their icons (undefined = true). */
+  actionsShowNames?: boolean;
+  /** Show the "left / total" count next to each type (undefined = true). */
+  actionsShowCounts?: boolean;
+  /** Refill actions when an Initiative Tracker advances (undefined = true). */
+  actionsAutoRefill?: boolean;
+  /** Refill at each new round or when a turn starts (undefined = 'round'). */
+  actionsRefillOn?: 'round' | 'turn';
+  /** For 'turn': the participant whose turn refills; blank = anyone's turn. */
+  actionsRefillTurnName?: string;
+  /** Only follow this Initiative Tracker widget; blank = any. */
+  actionsRefillTrackerId?: string;
   // Dice Roller
   diceCount?: number;
   diceType?: number;
@@ -666,6 +700,10 @@ export interface WidgetData {
   showDisplayNumberButtons?: boolean;
   showSecondaryDisplayNumbers?: boolean;
   secondaryDisplayAutoCompute?: boolean;
+  /** How automatic secondary numbers are computed; a missing value means the score table. */
+  secondaryDisplayAutoMode?: 'table' | 'formula';
+  /** Shared formula for every secondary number; `@value` is that number's primary value. */
+  secondaryDisplayFormula?: string;
   secondaryDisplayModifierRanges?: ModifierRange[];
   // Form, Mixed Fields, Number, Pool, List & Step Dice
   itemColumns?: number;
@@ -811,6 +849,7 @@ export interface WidgetData {
   cardTableBackPattern?: CardTableBackPattern;
   cardTableShowDiscard?: boolean;
   cardTableShowGrabAll?: boolean;
+  cardTableShowActions?: boolean;
   // Legacy experimental multi-spot data, read as a migration fallback.
   cardTableSpots?: CardTableSpot[];
   // Initiative Tracker
@@ -831,6 +870,8 @@ export interface WidgetData {
   /** Equipment widget: item cards show only the name until clicked. */
   inventorySlotsCollapseAttributes?: boolean;
   inventoryDefaultFields?: InventoryFieldTemplate[];
+  /** Compendium section whose stat block is added to new items on top of inventoryDefaultFields. */
+  inventoryCompendiumSectionId?: string;
   inventoryEncumbrance?: InventoryEncumbranceSettings;
   // Timer
   timerElapsed?: number;       // Elapsed time in milliseconds

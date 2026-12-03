@@ -21,6 +21,7 @@ import HealthBarWidget from './widgets/HealthBarWidget';
 import DiceRollerWidget from './widgets/DiceRollerWidget';
 import DiceTrayWidget from './widgets/DiceTrayWidget';
 import SpellSlotWidget from './widgets/SpellSlotWidget';
+import ActionsWidget from './widgets/ActionsWidget';
 import ImageWidget from './widgets/ImageWidget';
 import PoolWidget from './widgets/PoolWidget';
 import ConditionWidget from './widgets/ConditionWidget';
@@ -188,6 +189,7 @@ export default function VerticalWidget({
       case 'DICE_ROLLER': return <DiceRollerWidget {...props} />;
       case 'DICE_TRAY': return <DiceTrayWidget {...props} />;
       case 'SPELL_SLOT': return <SpellSlotWidget {...props} />;
+      case 'ACTIONS': return <ActionsWidget {...props} fitContent />;
       case 'IMAGE': return <ImageWidget {...props} />;
       case 'POOL': return <PoolWidget {...props} />;
       case 'TOGGLE': return <ToggleWidget {...props} />;
