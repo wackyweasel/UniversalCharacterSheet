@@ -495,6 +495,38 @@
       "description": "For private campaign hosted by me",
       "file": "presets/cyberpunk_campaign.json",
       "gameSystem": "HOMEBREW"
+    },
+    {
+      "id": "63",
+      "name": "Engine Heart Character Sheet",
+      "author": "@Cubeman001",
+      "description": "A basic character sheet for Engine Heart. The Physical Interaction, Movement, and Threshold stats are derived automatically.",
+      "file": "presets/engine_heart_character_sheet.json",
+      "gameSystem": "Engine Heart"
+    },
+    {
+      "id": "64",
+      "name": "Vieja escuela",
+      "author": "@Daniel",
+      "description": "Based on the Vieja Escuela Revisada (Revised Old School) character sheet by Grapas y Mapas",
+      "file": "presets/vieja_escuela.json",
+      "gameSystem": "Vieja Escuela RPG"
+    },
+    {
+      "id": "65",
+      "name": "Vieja escuela (Spanish)",
+      "author": "@Daniel",
+      "description": "Basada en la hoja de personaje de Vieja Escuela Revisada de Grapas y Mapas",
+      "file": "presets/vieja_escuela_spanish.json",
+      "gameSystem": "Vieja Escuela RPG"
+    },
+    {
+      "id": "66",
+      "name": "Adeptus Evangelion v4",
+      "author": "@whenskyblueburns",
+      "description": "Adeptus Evangelion v4 character sheet",
+      "file": "presets/adeptus_evangelion_v4.json",
+      "gameSystem": "Fate Core"
     }
   ],
   "themes": [
