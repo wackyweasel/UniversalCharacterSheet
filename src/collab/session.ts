@@ -605,7 +605,14 @@ export class GuestSession {
           case 'welcome':
             welcomed = true;
             clearTimeout(timeout);
-            this.welcome(message.character, message.peers, message.you, message.mode, message.role, message.statSlots, message.party);
+            try {
+              this.welcome(message.character, message.peers, message.you, message.mode, message.role, message.statSlots, message.party);
+            } catch (error) {
+              // Without this the join would neither resolve nor reject and stay on "connecting" forever.
+              reject(new SessionError(error instanceof Error ? error.message : 'Could not open the shared character.', 'unknown', 'welcome_failed'));
+              this.fail(connection);
+              break;
+            }
             resolve();
             break;
           case 'reject':

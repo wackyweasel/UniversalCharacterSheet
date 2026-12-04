@@ -8,7 +8,9 @@ import { isInstalledApp } from './pwa/runtimeContext'
 import './pwa/install'
 import { installPressStartClicks } from './utils/pressStartClicks'
 import { initEventRuntime } from './events/runtime'
+import { installErrorReporting } from './utils/errorReporting'
 
+installErrorReporting()
 installPressStartClicks()
 initEventRuntime()
 void prepareServiceWorker()

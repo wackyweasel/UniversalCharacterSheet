@@ -14,6 +14,7 @@ import WorkspaceConflictDialog from './components/WorkspaceConflictDialog';
 import GoogleDriveAutoReconnect from './components/GoogleDriveAutoReconnect';
 import SessionDialog, { SessionIndicator } from './components/SessionDialog';
 import GmSheetPeekModal from './components/GmSheetPeekModal';
+import { clipText } from './utils/errorReporting';
 import { clearJoinHash, readJoinLinkFromLocation, useSessionStore } from './store/useSessionStore';
 
 interface SheetErrorBoundaryProps {
@@ -31,6 +32,31 @@ function isDarkModeEnabled() {
     : window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+/** Only the error and the code locations are reported; never character content. Session ids are redacted. */
+function reportRenderFailure(error: Error, errorInfo: ErrorInfo) {
+  try {
+    const clip = clipText;
+    const { activeCharacterId, characters } = useStore.getState();
+    const character = characters.find((candidate) => candidate.id === activeCharacterId);
+    useTelemetryStore.getState().recordEvent({
+      eventName: 'character_render_failed',
+      category: 'app',
+      characterId: activeCharacterId,
+      source: 'error_boundary',
+      metadata: {
+        errorName: error.name,
+        message: clip(error.message, 2, 200),
+        stack: clip(error.stack, 6, 600),
+        componentStack: clip(errorInfo.componentStack, 8, 400),
+        sheetCount: character?.sheets.length,
+        widgetCount: character?.sheets.reduce((total, sheet) => total + sheet.widgets.length, 0),
+      },
+    });
+  } catch {
+    // Reporting must never break the fallback screen.
+  }
+}
+
 class SheetErrorBoundary extends Component<SheetErrorBoundaryProps, SheetErrorBoundaryState> {
   state: SheetErrorBoundaryState = { hasError: false };
 
@@ -40,6 +66,7 @@ class SheetErrorBoundary extends Component<SheetErrorBoundaryProps, SheetErrorBo
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Failed to render character sheet', error, errorInfo);
+    reportRenderFailure(error, errorInfo);
   }
 
   render() {

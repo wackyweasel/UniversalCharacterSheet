@@ -106,6 +106,18 @@ function errorKind(error: unknown): string {
   return error instanceof SessionError ? error.kind : 'unknown';
 }
 
+/** What went wrong, for the telemetry sheet. Session ids are the secret of a join link, so they are redacted. */
+function failureMetadata(stage: string, error: unknown): Record<string, string> {
+  const rawCode = error instanceof SessionError ? error.code : (error as { type?: unknown } | null)?.type;
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    stage,
+    kind: errorKind(error),
+    code: typeof rawCode === 'string' ? rawCode : (error instanceof Error ? error.name : typeof error),
+    message: message.replace(/ucs-[a-z0-9]+/gi, '[id]').slice(0, 200),
+  };
+}
+
 function secondsSince(start: number): number {
   return Math.round((Date.now() - start) / 1000);
 }
@@ -532,6 +544,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
               detail: detail ?? null,
             });
           } else if (status === 'error') {
+            track('live_session_failed', { stage: 'host_lost', kind: 'service_unreachable', code: 'broker_lost', message: (detail ?? '').slice(0, 200) });
             set({ detail: detail ?? null });
           }
         },
@@ -554,7 +567,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     } catch (error) {
       if (hostSession === session) hostSession = null;
       session.stop();
-      track('live_session_failed', { stage: 'start', kind: errorKind(error) });
+      track('live_session_failed', failureMetadata('start', error));
       set({
         role: 'none',
         phase: 'idle',
@@ -733,7 +746,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       guestSession = null;
       stopPlayerPublisher();
       session.leave();
-      track('live_session_failed', { stage: 'join', kind: errorKind(error) });
+      track('live_session_failed', failureMetadata('join', error));
       const hadCopy = findCharacter(guestCharacterId) !== undefined;
       if (!hadCopy) {
         guestCharacterId = null;

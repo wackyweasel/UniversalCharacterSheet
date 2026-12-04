@@ -20,17 +20,17 @@ function describeError(error: unknown): Error {
   const type = (error as Partial<PeerError<string>> | undefined)?.type;
   switch (type) {
     case 'peer-unavailable':
-      return new SessionError('No session was found for this link. The host may have ended it.', 'host_not_found');
+      return new SessionError('No session was found for this link. The host may have ended it.', 'host_not_found', type);
     case 'browser-incompatible':
-      return new SessionError('This browser does not support peer-to-peer connections.', 'unsupported_browser');
+      return new SessionError('This browser does not support peer-to-peer connections.', 'unsupported_browser', type);
     case 'webrtc':
     case 'negotiation':
-      return new SessionError('A direct connection could not be established. A firewall or network may be blocking it.', 'connection_blocked');
+      return new SessionError('A direct connection could not be established. A firewall or network may be blocking it.', 'connection_blocked', type);
     case 'network':
     case 'server-error':
     case 'socket-error':
     case 'socket-closed':
-      return new SessionError('Could not reach the connection service. Check your internet connection.', 'service_unreachable');
+      return new SessionError('Could not reach the connection service. Check your internet connection.', 'service_unreachable', type);
     default:
       return error instanceof Error ? error : new SessionError('The connection failed.', 'unknown');
   }
@@ -42,7 +42,7 @@ async function openPeer(id?: string): Promise<Peer> {
     const peer = id ? new PeerClass(id) : new PeerClass();
     const timeout = window.setTimeout(() => {
       peer.destroy();
-      reject(new SessionError('Could not reach the connection service. Check your internet connection.', 'service_unreachable'));
+      reject(new SessionError('Could not reach the connection service. Check your internet connection.', 'service_unreachable', 'open_timeout'));
     }, CONNECT_TIMEOUT_MS);
     peer.once('open', () => {
       window.clearTimeout(timeout);
@@ -169,7 +169,7 @@ async function joinHost(hostId: string): Promise<Connection> {
       reject(describeError(error));
     };
     const timeout = window.setTimeout(
-      () => fail(new SessionError('The host did not answer. Check the link and try again.', 'host_timeout')),
+      () => fail(new SessionError('The host did not answer. Check the link and try again.', 'host_timeout', 'connect_timeout')),
       CONNECT_TIMEOUT_MS,
     );
     peer.on('error', fail);

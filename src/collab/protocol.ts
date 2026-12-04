@@ -22,7 +22,8 @@ export type SessionErrorKind =
 
 /** An error with a message for the user and a kind that is safe to report in telemetry. */
 export class SessionError extends Error {
-  constructor(message: string, readonly kind: SessionErrorKind) {
+  /** `code` is the underlying PeerJS error type, kept for diagnostics. */
+  constructor(message: string, readonly kind: SessionErrorKind, readonly code?: string) {
     super(message);
   }
 }
