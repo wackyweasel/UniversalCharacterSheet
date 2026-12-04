@@ -37,6 +37,14 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.22.1',
+    changes: [
+      'Item dialog (Inventory, Equipment, Codex and Compendium): reorganized into clear sections. Description, Quantity and Map token can be switched on, while Attributes, Effects, Tags and Grid shape expand on demand.',
+      'Compendium: a Grid Map token now uses the entry\'s icon or image by default, and you can still upload a different token image.',
+      'Equipment: an item\'s icon or image is now a faint picture filling the whole card behind its name and attributes, so it looks right at any slot size or shape. A new "Show item pictures" option in the widget editor turns the pictures off.',
+    ],
+  },
+  {
     version: '1.22.0',
     changes: [
       'New Mausritter inventory widget: a grid where every item covers squares in its own shape. Drag items around the grid, or between it and any Inventory, Equipment or Codex widget and the Compendium. A preview shows where the item would land, and a drop that does not fit does nothing.',

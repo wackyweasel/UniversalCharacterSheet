@@ -733,7 +733,7 @@ export default function CompendiumPanel() {
       field.name.trim() && String(field.value) !== '' && field.value !== false && !(field.reserved === 'weight' && Number(field.value) === 0)
     ));
     const hasTokenStyle = Boolean(item.token || section.defaultToken);
-    const effectiveToken = resolveCompendiumTokenConfig(item.token, section.defaultToken, '#dc2626', item.image);
+    const effectiveToken = resolveCompendiumTokenConfig(item.token, section.defaultToken, '#dc2626', item);
     const entryImage = item.image && item.image.startsWith('data:image/') ? item.image : undefined;
     const isPlacingThis = pendingTokenPlacement?.kind === 'compendium' && pendingTokenPlacement.compendiumItem?.id === item.id;
     return (

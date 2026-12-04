@@ -1106,7 +1106,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
         setCompendiumDragPreview(null);
         return;
       }
-      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken, gridMapDefaultTokenColor, detail.item.image);
+      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken,       gridMapDefaultTokenColor, detail.item);
       const cell = toSnappedCell(detail.clientX, detail.clientY, config.size);
       if (!cell) {
         setCompendiumDragPreview(null);
@@ -1125,7 +1125,7 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
       const detail = (event as CustomEvent<GridMapCompendiumDropDetail>).detail;
       if (!detail || detail.widgetId !== widget.id) return;
       setCompendiumDragPreview(null);
-      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken, gridMapDefaultTokenColor, detail.item.image);
+      const config = resolveCompendiumTokenConfig(detail.item.token, detail.sectionDefaultToken,       gridMapDefaultTokenColor, detail.item);
       const cell = toSnappedCell(detail.clientX, detail.clientY, config.size);
       if (!cell) return;
       const token = createGridMapTokenFromCompendiumItem(detail.item, {

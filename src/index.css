@@ -5930,20 +5930,47 @@ button.event-flow__line:hover {
   container-type: inline-size;
 }
 
-/* In narrow slots, give the name its own full-width row below the buttons. */
-@container (max-width: 7.5rem) {
-  .inventory-slot__head {
-    flex-wrap: wrap;
+/*
+ * An item's picture is a faint backdrop filling the whole card, behind the name and attributes,
+ * so it looks right at any size or shape.
+ */
+.inventory-slot__art {
+  opacity: 0.2;
+  z-index: 0;
+}
+
+/* The edit button sits in the top right corner, and the name row leaves room for it. */
+.inventory-slot__edit {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 10;
+}
+
+.inventory-slot__head--edit {
+  padding-right: 18px;
+}
+
+.inventory-slot__title {
+  hyphens: auto;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Narrow cards give the name the whole width and move the edit button to the bottom corner. */
+@container (max-width: 6.5rem) {
+  .inventory-slot__head--edit {
+    padding-right: 0;
   }
 
   .inventory-slot__edit {
-    margin-left: auto;
-    order: 2;
+    bottom: 2px;
+    top: auto;
   }
 
   .inventory-slot__title {
-    flex-basis: 100%;
-    order: 3;
+    font-size: 10px;
+    line-height: 12px;
   }
 }
 

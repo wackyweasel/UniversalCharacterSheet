@@ -7,6 +7,7 @@ import type {
   InventoryItem,
 } from '../types';
 import { createInventoryFieldTemplate } from './inventory';
+import { gameIconToImageDataUrl, type ItemArtFields } from './gameIcons';
 
 export const GRID_MAP_COMPENDIUM_DRAG_EVENT = 'ucs:grid-map-compendium-drag';
 export const GRID_MAP_COMPENDIUM_DROP_EVENT = 'ucs:grid-map-compendium-drop';
@@ -143,17 +144,20 @@ export function getNextNumberedTokenName(
   return `${clean} ${suffix}`;
 }
 
-/** Merges an entry's token config (and entry image fallback) over its section's default token config. */
+/**
+ * Merges an entry's token config over its section's default token config. Unless the entry has its own token image,
+ * the token shows the entry's image or icon.
+ */
 export function resolveCompendiumTokenConfig(
   itemToken?: CompendiumTokenConfig,
   sectionDefaultToken?: CompendiumTokenConfig,
   fallbackColor = '#dc2626',
-  itemImage?: string,
+  itemArt?: ItemArtFields,
 ): Required<Pick<CompendiumTokenConfig, 'color' | 'size' | 'hpGmOnly'>> & Pick<CompendiumTokenConfig, 'image' | 'hidden' | 'visionRadius'> {
   return {
     color: itemToken?.color || sectionDefaultToken?.color || fallbackColor,
     size: itemToken?.size || sectionDefaultToken?.size || 'medium',
-    image: itemToken?.image || itemImage || sectionDefaultToken?.image,
+    image: itemToken?.image || itemArt?.image || gameIconToImageDataUrl(itemArt?.icon, itemArt?.iconColor) || sectionDefaultToken?.image,
     hidden: itemToken?.hidden ?? sectionDefaultToken?.hidden,
     visionRadius: itemToken?.visionRadius ?? sectionDefaultToken?.visionRadius,
     hpGmOnly: itemToken?.hpGmOnly ?? sectionDefaultToken?.hpGmOnly ?? true,
@@ -174,7 +178,7 @@ export function createGridMapTokenFromCompendiumItem(
     defaultColor?: string;
   },
 ): GridMapToken {
-  const config = resolveCompendiumTokenConfig(item.token, options.sectionDefaultToken, options.defaultColor || '#dc2626', item.image);
+  const config = resolveCompendiumTokenConfig(item.token, options.sectionDefaultToken, options.defaultColor || '#dc2626', item);
   const name = getNextNumberedTokenName(item.name, options.existingTokens ?? []);
   const attributes: GridMapTokenAttribute[] = [];
 

@@ -891,6 +891,8 @@ export interface WidgetData {
   inventorySlots?: InventorySlot[];
   /** Equipment widget: item cards show only the name until clicked. */
   inventorySlotsCollapseAttributes?: boolean;
+  /** Equipment widget: hides the faint icon or image behind each item card. */
+  inventorySlotsHideArt?: boolean;
   /** Grid inventory size in squares. */
   inventoryGridColumns?: number;
   inventoryGridRows?: number;

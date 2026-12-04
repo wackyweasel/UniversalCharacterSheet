@@ -1,5 +1,5 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   CompendiumSection,
   CompendiumTokenConfig,
@@ -27,9 +27,11 @@ import { useStore } from '../../store/useStore';
 import { createCompendiumEntryFromItem, collectCompendiumTags, getCompendiumSections, instantiateCompendiumItem } from '../../utils/compendium';
 import { GripVerticalIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from '../icons';
 import { applyItemArt } from '../../utils/gameIcons';
+import { ItemArt } from './ItemArt';
 import { withItemShape } from '../../utils/inventoryGrid';
 import { ItemArtControl } from './ItemArtControl';
 import { ItemShapeEditor } from './ItemShapeEditor';
+import { ItemDialogSection } from './ItemDialogSection';
 import { ItemTagsEditor } from './ItemTagsEditor';
 import { TextFormulaControls } from '../editors/TextFormulaControls';
 import { RichTextField } from '../RichTextField';
@@ -105,6 +107,14 @@ export default function InventoryItemDialog({
   const [descriptionEnabled, setDescriptionEnabled] = useState(() => Boolean(item?.description?.trim()));
   const [tokenSectionOpen, setTokenSectionOpen] = useState(() => Boolean(item?.token || sectionDefaultToken));
   const [shapeEditorKey, setShapeEditorKey] = useState(0);
+  const [customTokenImage, setCustomTokenImage] = useState(() => Boolean(item?.token?.image));
+  const [attributesOpen, setAttributesOpen] = useState(true);
+  const [effectsOpen, setEffectsOpen] = useState(() => Boolean(item?.effects?.length));
+  const [tagsOpen, setTagsOpen] = useState(() => Boolean(item?.tags?.length));
+  const [shapeOpen, setShapeOpen] = useState(false);
+  const tutorialStep = useTutorialStore((state) => state.tutorialStep);
+  const effectsTutorialActive = ['compendium-add-effect', 'compendium-effect-target', 'compendium-effect-amount']
+    .some((id) => isTutorialStep(tutorialStep, id));
   const [tokenImageError, setTokenImageError] = useState<string | null>(null);
   const tokenFileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -146,6 +156,10 @@ export default function InventoryItemDialog({
       ],
     })),
   });
+
+  useEffect(() => {
+    if (effectsTutorialActive) setEffectsOpen(true);
+  }, [effectsTutorialActive]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -273,6 +287,8 @@ export default function InventoryItemDialog({
     setDraft(instantiateCompendiumItem(entry, defaultFields, { allowQuantity }));
     setShapeEditorKey((key) => key + 1);
     setDescriptionEnabled(Boolean(entry.description?.trim()));
+    setEffectsOpen(Boolean(entry.effects?.length));
+    setTagsOpen(Boolean(entry.tags?.length));
     const tutorial = useTutorialStore.getState();
     if (isTutorialStep(tutorial.tutorialStep, 'compendium-pick-entry')) tutorial.advanceTutorial();
   };
@@ -329,6 +345,9 @@ export default function InventoryItemDialog({
     if (!isEditing && addMultiple) {
       setDraft(createInventoryItem('', defaultFields));
       setShapeEditorKey((key) => key + 1);
+      setCustomTokenImage(false);
+      setEffectsOpen(false);
+      setTagsOpen(false);
       setDescriptionEnabled(false);
       setConfirmDelete(false);
       setSaveMenuOpen(false);
@@ -351,6 +370,8 @@ export default function InventoryItemDialog({
         aria-modal="true"
         aria-labelledby="inventory-item-dialog-title"
         onSubmit={handleSubmit}
+        // A required attribute name hidden in a collapsed section could never be focused, so reveal it.
+        onInvalidCapture={() => flushSync(() => setAttributesOpen(true))}
         onClick={(event) => event.stopPropagation()}
         className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-theme border-[length:var(--border-width)] border-theme-border bg-theme-paper text-theme-ink shadow-theme animate-modal-in"
       >
@@ -364,48 +385,12 @@ export default function InventoryItemDialog({
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
-          <label className="block">
-            <span className="mb-0.5 block text-xs font-semibold">{nounLabel} name</span>
-            <input
-              data-tutorial="inventory-item-name"
-              autoFocus
-              value={draft.name}
-              onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-              placeholder={noun === 'item' ? 'What is this item?' : 'What is this entry?'}
-              className={inputClass}
-            />
-          </label>
-
-          <ItemArtControl
-            value={draft}
-            noun={noun}
-            onChange={(art) => setDraft((current) => applyItemArt(current, art))}
-          />
-
-          {allowShape && (
-            <ItemShapeEditor
-              key={shapeEditorKey}
-              item={draft}
-              onChange={(shape) => setDraft((current) => withItemShape(current, shape))}
-            />
-          )}
-
-          {allowTags && (
-            <ItemTagsEditor
-              tags={draft.tags ?? []}
-              suggestions={knownTags}
-              onChange={(tags) => setDraft((current) => {
-                const { tags: _tags, ...rest } = current;
-                return tags.length > 0 ? { ...rest, tags } : rest;
-              })}
-            />
-          )}
-
           {showCompendiumPicker && (
-            <label className="block">
-              <span className="mb-0.5 block text-xs font-semibold">From compendium</span>
+            <label className="block rounded-theme border border-dashed border-theme-border px-3 py-2">
+              <span className="mb-1 block font-heading text-xs font-bold">Start from the compendium</span>
               <select
                 data-tutorial="inventory-item-compendium"
+                aria-label="From compendium"
                 value=""
                 onChange={(event) => {
                   const entry = compendiumSections.flatMap((section) => section.items).find((candidate) => candidate.id === event.target.value);
@@ -413,7 +398,7 @@ export default function InventoryItemDialog({
                 }}
                 className={inputClass}
               >
-                <option value="">Choose an entry…</option>
+                <option value="">{`Choose an entry to fill in this ${noun}`}</option>
                 {compendiumSections.map((section) => (
                   <optgroup key={section.id} label={section.name}>
                     {section.items.map((entry) => (
@@ -425,69 +410,75 @@ export default function InventoryItemDialog({
             </label>
           )}
 
-          {allowQuantity && (
-          <div className="space-y-2">
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-0.5 block text-xs font-semibold">{nounLabel} name</span>
               <input
-                type="checkbox"
-                checked={draft.quantity !== undefined}
-                onChange={(event) => setQuantityEnabled(event.target.checked)}
-                className="h-4 w-4 accent-theme-accent"
+                data-tutorial="inventory-item-name"
+                autoFocus
+                value={draft.name}
+                onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+                placeholder={noun === 'item' ? 'What is this item?' : 'What is this entry?'}
+                className={inputClass}
               />
-              Track quantity
             </label>
-            {draft.quantity !== undefined && (
+
+            <ItemArtControl
+              value={draft}
+              noun={noun}
+              onChange={(art) => setDraft((current) => applyItemArt(current, art))}
+            />
+          </div>
+
+          <ItemDialogSection
+            mode="switch"
+            title="Description"
+            description="Rich text, with formulas and dice."
+            switchLabel={`Add a description`}
+            open={descriptionEnabled}
+            onOpenChange={setDescriptionEnabled}
+          >
+            <RichTextField
+              key={draft.id}
+              value={draft.description ?? ''}
+              onChange={(description) => setDraft((current) => ({ ...current, description }))}
+              ariaLabel={`${nounLabel} description`}
+              placeholder="Add a description..."
+            />
+          </ItemDialogSection>
+
+          {allowQuantity && (
+            <ItemDialogSection
+              mode="switch"
+              title="Quantity"
+              description={`Track how many of this ${noun} you have.`}
+              switchLabel="Track quantity"
+              open={draft.quantity !== undefined}
+              onOpenChange={setQuantityEnabled}
+            >
               <label className="block max-w-32">
                 <span className="mb-0.5 block text-xs font-medium">Quantity</span>
                 <input
                   type="number"
                   min="0"
                   step="1"
-                  value={draft.quantity}
+                  value={draft.quantity ?? ''}
                   onChange={(event) => setQuantity(event.target.value)}
                   className={inputClass}
                 />
               </label>
-            )}
-          </div>
+            </ItemDialogSection>
           )}
 
-          <section>
-            <label className="flex cursor-pointer items-center gap-2 font-heading text-xs font-bold">
-              <input
-                type="checkbox"
-                checked={descriptionEnabled}
-                onChange={(event) => setDescriptionEnabled(event.target.checked)}
-                className="h-4 w-4 accent-theme-accent"
-              />
-              Description
-            </label>
-            {descriptionEnabled && (
-              <div className="mt-1.5">
-                <RichTextField
-                  key={draft.id}
-                  value={draft.description ?? ''}
-                  onChange={(description) => setDraft((current) => ({ ...current, description }))}
-                  ariaLabel={`${nounLabel} description`}
-                  placeholder="Add a description..."
-                />
-              </div>
-            )}
-          </section>
-
-          <ItemEffectsEditor
-            key={draft.id}
-            item={draft}
-            onChange={(effects) => {
-              setDraft((current) => ({ ...current, effects }));
-              setSaveError(null);
-            }}
-            onValidityChange={setEffectsValid}
-          />
-          {saveError && <p role="alert" className="text-xs text-red-500">{saveError}</p>}
-
+          <ItemDialogSection
+            title="Attributes"
+            description={`Weight, stats and notes for this ${noun}.`}
+            badge={draft.fields.length > 0 ? draft.fields.length : undefined}
+            open={attributesOpen}
+            onOpenChange={setAttributesOpen}
+          >
           {optionalWeight ? (
-            <section data-tutorial="inventory-item-attributes" className="space-y-2">
+            <div data-tutorial="inventory-item-attributes" className="space-y-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
                 <input
                   type="checkbox"
@@ -516,17 +507,17 @@ export default function InventoryItemDialog({
                   </div>
                 </div>
               ))}
-            </section>
+            </div>
           ) : (
-          <section>
-            <h3 data-tutorial="inventory-item-attributes" className="font-heading text-xs font-bold">Default attributes</h3>
+          <div>
+            <h4 data-tutorial="inventory-item-attributes" className="text-xs font-semibold">Default attributes</h4>
             <p className="mt-0.5 text-[11px] leading-4 text-theme-muted">
               Fill in the attributes configured for this {noun === 'entry' ? 'codex' : 'inventory'}.
             </p>
 
-            <div className="mt-1.5 space-y-1.5 border-y border-theme-border py-1.5">
+            <div className="mt-1.5 space-y-1.5">
               {defaultAttributeFields.length === 0 && (
-                <p className="py-2 text-center text-xs text-theme-muted">No default attributes</p>
+                <p className="rounded-button border border-dashed border-theme-border px-3 py-2 text-center text-xs text-theme-muted">No default attributes</p>
               )}
               {defaultAttributeFields.map((field) => (
                 <div key={field.id} className="grid grid-cols-[minmax(88px,0.42fr)_minmax(0,1fr)] items-center gap-2">
@@ -539,13 +530,13 @@ export default function InventoryItemDialog({
                 </div>
               ))}
             </div>
-          </section>
+          </div>
           )}
 
-          <section>
+          <div className="border-t border-theme-border-soft pt-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-heading text-xs font-bold">Additional attributes</h3>
+                <h4 className="text-xs font-semibold">Additional attributes</h4>
                 <p className="mt-0.5 text-[11px] leading-4 text-theme-muted">
                   Add information needed only for this {noun}.
                 </p>
@@ -615,10 +606,67 @@ export default function InventoryItemDialog({
                 </div>
               ))}
             </div>
-          </section>
+          </div>
+          </ItemDialogSection>
+
+          <ItemDialogSection
+            title="Effects"
+            description="Bonuses and penalties while this item is active."
+            badge={effectsValid ? (draft.effects?.length || undefined) : 'Needs attention'}
+            badgeTone={effectsValid ? 'default' : 'warning'}
+            open={effectsOpen}
+            onOpenChange={setEffectsOpen}
+          >
+            <ItemEffectsEditor
+              key={draft.id}
+              embedded
+              item={draft}
+              onChange={(effects) => {
+                setDraft((current) => ({ ...current, effects }));
+                setSaveError(null);
+              }}
+              onValidityChange={setEffectsValid}
+            />
+          </ItemDialogSection>
+
+          {allowTags && (
+            <ItemDialogSection
+              title="Tags"
+              description="Used to filter the compendium."
+              badge={draft.tags?.length || undefined}
+              open={tagsOpen}
+              onOpenChange={setTagsOpen}
+            >
+              <ItemTagsEditor
+                hideHeading
+                tags={draft.tags ?? []}
+                suggestions={knownTags}
+                onChange={(tags) => setDraft((current) => {
+                  const { tags: _tags, ...rest } = current;
+                  return tags.length > 0 ? { ...rest, tags } : rest;
+                })}
+              />
+            </ItemDialogSection>
+          )}
+
+          {allowShape && (
+            <ItemDialogSection
+              title="Grid shape"
+              description="The squares this item covers on a grid inventory."
+              badge={draft.shape?.length ? `${draft.shape.length} ${draft.shape.length === 1 ? 'square' : 'squares'}` : undefined}
+              open={shapeOpen}
+              onOpenChange={setShapeOpen}
+            >
+              <ItemShapeEditor
+                key={shapeEditorKey}
+                item={draft}
+                onChange={(shape) => setDraft((current) => withItemShape(current, shape))}
+              />
+            </ItemDialogSection>
+          )}
 
           {allowTokenSettings && (() => {
-            const effectiveToken = resolveCompendiumTokenConfig(draft.token, sectionDefaultToken, '#dc2626', draft.image);
+            const effectiveToken = resolveCompendiumTokenConfig(draft.token, sectionDefaultToken, '#dc2626', draft);
             const updateToken = (changes: Partial<CompendiumTokenConfig>) => {
               setDraft((current) => ({
                 ...current,
@@ -640,28 +688,29 @@ export default function InventoryItemDialog({
               }
             };
             return (
-              <section className="rounded-theme border border-theme-border bg-theme-background/40 p-2.5">
-                <label className="flex cursor-pointer items-center justify-between gap-2 font-heading text-xs font-bold">
-                  <span className="flex items-center gap-2">
+              <ItemDialogSection
+                mode="switch"
+                title={(
+                  <>
                     <span
                       className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/70 text-[10px] font-bold text-white"
                       style={{ backgroundColor: effectiveToken.color }}
                     >
                       {effectiveToken.image
                         ? <img src={effectiveToken.image} alt="" className="h-full w-full object-cover" />
-                        : (draft.name.trim()[0] || '?').toUpperCase()}
+                        : draft.icon && !customTokenImage
+                          ? <ItemArt item={{ icon: draft.icon, iconColor: draft.iconColor ?? '#ffffff' }} className="h-full w-full p-0.5" />
+                          : (draft.name.trim()[0] || '?').toUpperCase()}
                     </span>
-                    <span>Map Token (Grid Map)</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={tokenSectionOpen}
-                    onChange={(event) => setTokenSectionOpen(event.target.checked)}
-                    className="h-4 w-4 accent-theme-accent"
-                  />
-                </label>
-                {tokenSectionOpen && (
-                  <div className="mt-2.5 space-y-2.5 border-t border-theme-border/60 pt-2.5">
+                    <span>Map token</span>
+                  </>
+                )}
+                description={`How this ${noun} appears when placed on a Grid Map.`}
+                switchLabel="Customize map token"
+                open={tokenSectionOpen}
+                onOpenChange={setTokenSectionOpen}
+              >
+                  <>
                     <div className="grid grid-cols-[auto_1fr_auto] items-end gap-2">
                       <label className="block">
                         <span className="mb-0.5 block text-[11px] font-medium text-theme-muted">Color</span>
@@ -708,24 +757,31 @@ export default function InventoryItemDialog({
                         />
                       </label>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => tokenFileInputRef.current?.click()}
-                        className="widget-control flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
-                      >
-                        <UploadIcon className="h-3 w-3" />
-                        {effectiveToken.image ? 'Replace token image' : 'Token image'}
-                      </button>
-                      {draft.token?.image && (
-                        <button
-                          type="button"
-                          onClick={() => updateToken({ image: undefined })}
-                          className="widget-control flex items-center gap-1 px-2 py-1 text-[11px]"
-                        >
-                          <TrashIcon className="h-3 w-3" />
-                          Remove
-                        </button>
+                    <div className="space-y-2">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={!customTokenImage}
+                          onChange={(event) => {
+                            setCustomTokenImage(!event.target.checked);
+                            if (event.target.checked) updateToken({ image: undefined });
+                          }}
+                          className="h-3.5 w-3.5 accent-theme-accent"
+                        />
+                        Use the {nounLabel.toLowerCase()}&apos;s icon or image as the token image
+                      </label>
+                      {customTokenImage && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => tokenFileInputRef.current?.click()}
+                            className="widget-control flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                          >
+                            <UploadIcon className="h-3 w-3" />
+                            {draft.token?.image ? 'Replace token image' : 'Upload token image'}
+                          </button>
+                          {tokenImageError && <span className="text-[11px] text-red-500">{tokenImageError}</span>}
+                        </div>
                       )}
                       <input
                         ref={tokenFileInputRef}
@@ -735,7 +791,6 @@ export default function InventoryItemDialog({
                         tabIndex={-1}
                         onChange={(event) => void handleTokenImagePicked(event)}
                       />
-                      {tokenImageError && <span className="text-[11px] text-red-500">{tokenImageError}</span>}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                       <label className="flex cursor-pointer items-center gap-1.5 text-xs">
@@ -757,11 +812,12 @@ export default function InventoryItemDialog({
                         Start hidden on map (ambush)
                       </label>
                     </div>
-                  </div>
-                )}
-              </section>
+                  </>
+              </ItemDialogSection>
             );
           })()}
+
+          {saveError && <p role="alert" className="text-xs text-red-500">{saveError}</p>}
 
           {!isEditing && allowAddMultiple && (
             <AddMultipleToggle checked={addMultiple} onChange={setAddMultiple} label={`Keep adding ${nounPlural}`} />

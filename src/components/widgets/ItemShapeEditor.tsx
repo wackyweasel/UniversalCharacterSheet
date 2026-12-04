@@ -72,8 +72,8 @@ export function ItemShapeEditor({ item, onChange }: ItemShapeEditorProps) {
 
   return (
     <div>
-      <span className="mb-1 block text-xs font-semibold">
-        Shape <span className="font-normal text-theme-muted">(the squares this item covers on a grid inventory)</span>
+      <span className="mb-1 block text-xs text-theme-muted">
+        The squares this item covers on a grid inventory.
       </span>
       <div className="flex flex-wrap items-start gap-3">
         <div
@@ -112,7 +112,7 @@ export function ItemShapeEditor({ item, onChange }: ItemShapeEditorProps) {
                 onClick={(event) => {
                   if (event.detail === 0) paint(x, y, !on);
                 }}
-                className={`relative h-7 w-7 overflow-hidden p-0 ${on ? 'bg-theme-paper' : 'bg-theme-background/60 hover:bg-theme-accent/20'}`}
+                className={`relative h-7 w-7 overflow-hidden p-0 ${on ? 'bg-theme-paper' : 'bg-[color-mix(in_srgb,var(--color-background)_60%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-accent)_20%,transparent)]'}`}
               >
                 {on && (
                   <span className="absolute inset-0 border border-theme-accent/60" style={{ background: 'color-mix(in srgb, var(--color-accent) 22%, var(--color-paper))' }}>

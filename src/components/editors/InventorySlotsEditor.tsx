@@ -435,6 +435,20 @@ export function InventorySlotsEditor(props: EditorProps) {
             </span>
           </span>
         </label>
+        <label className="mt-2 flex cursor-pointer items-start gap-2">
+          <input
+            type="checkbox"
+            checked={!widget.data.inventorySlotsHideArt}
+            onChange={(event) => updateData({ inventorySlotsHideArt: !event.target.checked })}
+            className="mt-0.5 h-4 w-4 flex-shrink-0 accent-theme-accent"
+          />
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-theme-ink">Show item pictures</span>
+            <span className="mt-0.5 block text-[11px] leading-4 text-theme-muted">
+              Show each item&apos;s icon or image faintly behind its name and attributes.
+            </span>
+          </span>
+        </label>
       </CollapsibleSection>
 
       <CollapsibleSection>

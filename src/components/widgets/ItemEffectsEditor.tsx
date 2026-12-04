@@ -13,9 +13,11 @@ interface Props {
   onChange: (effects: ItemEffect[]) => void;
   onValidityChange: (valid: boolean) => void;
   hint?: string;
+  /** Drops the heading and top border, for use inside a titled section. */
+  embedded?: boolean;
 }
 
-export function ItemEffectsEditor({ item, onChange, onValidityChange, hint = 'Bonuses and penalties while this item is active.' }: Props) {
+export function ItemEffectsEditor({ item, onChange, onValidityChange, hint = 'Bonuses and penalties while this item is active.', embedded = false }: Props) {
   const character = useStore((state) => state.characters.find((entry) => entry.id === state.activeCharacterId));
   const targets = useMemo(() => character ? collectNumericTargets(character) : [], [character]);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
@@ -33,9 +35,9 @@ export function ItemEffectsEditor({ item, onChange, onValidityChange, hint = 'Bo
   ])).entries()];
 
   return (
-    <section className="space-y-2 border-t border-theme-border pt-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-heading text-xs font-bold">Effects</h3>
+    <section className={embedded ? 'flex flex-col gap-2' : 'space-y-2 border-t border-theme-border pt-3'}>
+      <div className={`flex items-center ${embedded ? 'order-last justify-end' : 'justify-between'}`}>
+        {!embedded && <h3 className="font-heading text-xs font-bold">Effects</h3>}
         <button data-tutorial="item-add-effect" type="button" onClick={() => {
           onChange([...effects, { id: uuidv4(), amount: 1 }]);
           const tutorial = useTutorialStore.getState();

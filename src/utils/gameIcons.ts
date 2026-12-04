@@ -103,6 +103,15 @@ export function applyItemArt<T extends ItemArtFields>(target: T, art: ItemArtFie
   } as T;
 }
 
+/** An icon as a standalone SVG image (for canvases), or undefined while the icon set has not loaded or the icon is unknown. */
+export function gameIconToImageDataUrl(icon: string | undefined, color = '#ffffff'): string | undefined {
+  const body = icon ? loadedIconSet?.get(icon) : undefined;
+  if (!body) return undefined;
+  const fill = isHexColor(color) ? color : '#ffffff';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" color="${fill}" fill="${fill}">${body}</svg>`;
+  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+}
+
 /** Converts a computed CSS color such as "rgb(12, 34, 56)" to #rrggbb, for pre-filling a color input. */
 export function cssColorToHex(color: string): string | null {
   const match = /^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/.exec(color.trim());

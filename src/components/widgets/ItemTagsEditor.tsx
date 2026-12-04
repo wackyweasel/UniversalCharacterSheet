@@ -7,10 +7,12 @@ interface ItemTagsEditorProps {
   /** Tags already used elsewhere in the compendium, offered while typing. */
   suggestions: string[];
   onChange: (tags: string[]) => void;
+  /** Drops the heading, for use inside a titled section. */
+  hideHeading?: boolean;
 }
 
 /** Adds tags with Enter or a comma (or when leaving the field) and removes them with their × button. */
-export function ItemTagsEditor({ tags, suggestions, onChange }: ItemTagsEditorProps) {
+export function ItemTagsEditor({ tags, suggestions, onChange, hideHeading = false }: ItemTagsEditorProps) {
   const [text, setText] = useState('');
   const listId = useId();
   const full = tags.length >= MAX_TAGS_PER_ENTRY;
@@ -25,9 +27,11 @@ export function ItemTagsEditor({ tags, suggestions, onChange }: ItemTagsEditorPr
 
   return (
     <div>
-      <span className="mb-1 block text-xs font-semibold">
-        Tags <span className="font-normal text-theme-muted">(optional, used to filter the compendium)</span>
-      </span>
+      {!hideHeading && (
+        <span className="mb-1 block text-xs font-semibold">
+          Tags <span className="font-normal text-theme-muted">(optional, used to filter the compendium)</span>
+        </span>
+      )}
       {tags.length > 0 && (
         <ul className="mb-1.5 flex flex-wrap gap-1">
           {tags.map((tag) => (

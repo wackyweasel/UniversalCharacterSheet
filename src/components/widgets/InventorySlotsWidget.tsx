@@ -119,9 +119,8 @@ function InventorySlotsWidget({
     const expanded = expandedItemIds.has(item.id);
     const showFields = hasVisibleFields && (!collapseAttributes || expanded);
     const nameText = <InlineFormulaText text={item.name} />;
-    // A slot holding a single item gives its picture all the room the name and attributes leave free.
-    const hasArt = Boolean(item.icon || item.image?.startsWith('data:image/'));
-    const largeArt = hasArt && !shareSpace;
+    // The picture is a faint backdrop that fills the whole card, so it works at any size or shape.
+    const hasArt = !widget.data.inventorySlotsHideArt && Boolean(item.icon || item.image?.startsWith('data:image/'));
     return (
       <article
         key={item.id}
@@ -129,7 +128,12 @@ function InventorySlotsWidget({
         data-inventory-item-id={item.id}
         className={`inventory-item inventory-slot__item group relative flex min-h-0 flex-col overflow-hidden px-1 py-1 text-theme-ink ${shareSpace ? 'flex-none' : 'flex-1'}`}
       >
-        <div className="inventory-slot__head flex min-w-0 items-center gap-0.5">
+        {hasArt && (
+          <div aria-hidden="true" className="inventory-slot__art pointer-events-none absolute inset-0">
+            <ItemArt item={item} fit="contain" className="h-full w-full !border-0 p-1" />
+          </div>
+        )}
+        <div className={`inventory-slot__head relative z-[1] flex min-w-0 items-start gap-0.5 ${canInteract ? 'inventory-slot__head--edit' : ''}`}>
           {canInteract && (
             <button
               type="button"
@@ -143,9 +147,7 @@ function InventorySlotsWidget({
               <GripVerticalIcon className="h-3 w-3" />
             </button>
           )}
-          {!largeArt && <ItemArt item={item} className="h-5 w-5" />}
-          <ItemActivation item={item} widget={widget} canInteract={canInteract} />
-          <h3 className="inventory-slot__title min-w-0 flex-1 break-words font-heading text-xs font-bold leading-4 [overflow-wrap:anywhere]">
+          <h3 className="inventory-slot__title min-w-0 flex-1 font-heading text-xs font-bold leading-4">
             {collapsible ? (
               <button
                 type="button"
@@ -157,38 +159,34 @@ function InventorySlotsWidget({
                 className="inline-flex max-w-full items-start gap-0.5 rounded text-left font-heading font-bold hover:text-theme-accent"
               >
                 {expanded ? <ChevronDownIcon className="mt-0.5 h-3 w-3 flex-shrink-0" /> : <ChevronRightIcon className="mt-0.5 h-3 w-3 flex-shrink-0" />}
-                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{nameText}</span>
+                <span className="min-w-0">{nameText}</span>
               </button>
             ) : nameText}
             {' '}
             <InventoryQuantity item={item} canInteract={canInteract} onEdit={setQuantityDialogItem} />
           </h3>
-          {canInteract && (
-            <Tooltip content={`Edit ${item.name}`}>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDialog({ slotId: item.slotId || '', item });
-                }}
-                onMouseDown={(event) => event.stopPropagation()}
-                aria-label={`Edit ${item.name}`}
-                className="inventory-item__edit inventory-slot__edit flex h-4 w-4 flex-shrink-0 items-center justify-center rounded text-theme-muted opacity-55 hover:bg-theme-accent hover:text-theme-paper group-hover:opacity-100"
-              >
-                <PencilIcon className="h-3 w-3" />
-              </button>
-            </Tooltip>
-          )}
+          <ItemActivation item={item} widget={widget} canInteract={canInteract} />
         </div>
-        {largeArt && (
-          <div className="relative mt-0.5 min-h-4 flex-1">
-            <ItemArt item={item} fit="contain" className="absolute inset-0 h-full w-full border-0 p-0.5" />
-          </div>
+        {canInteract && (
+          <Tooltip content={`Edit ${item.name}`}>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setDialog({ slotId: item.slotId || '', item });
+              }}
+              onMouseDown={(event) => event.stopPropagation()}
+              aria-label={`Edit ${item.name}`}
+              className="inventory-item__edit inventory-slot__edit flex h-4 w-4 flex-shrink-0 items-center justify-center rounded text-theme-muted opacity-55 hover:bg-theme-accent hover:text-theme-paper group-hover:opacity-100"
+            >
+              <PencilIcon className="h-3 w-3" />
+            </button>
+          </Tooltip>
         )}
         {showFields && (
           <dl
-            className={`mt-0.5 flex min-h-0 min-w-0 flex-row flex-wrap content-start gap-x-2 gap-y-0.5 font-body ${
-              largeArt ? 'max-h-[45%] flex-none overflow-y-auto' : shareSpace ? '' : 'flex-1 overflow-y-auto'
+            className={`inventory-slot__fields relative z-[1] mt-0.5 flex min-h-0 min-w-0 flex-row flex-wrap content-start gap-x-2 gap-y-0.5 font-body ${
+              shareSpace ? '' : 'flex-1 overflow-y-auto'
             }`}
             onWheel={(event) => {
               if (event.currentTarget.scrollHeight > event.currentTarget.clientHeight) event.stopPropagation();

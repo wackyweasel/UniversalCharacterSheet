@@ -4,9 +4,17 @@ import {
   COMPENDIUM_TEMPLATE_PRESETS,
   createGridMapTokenFromCompendiumItem,
   getNextNumberedTokenName,
+  resolveCompendiumTokenConfig,
 } from './compendiumToken';
 
 describe('compendiumToken', () => {
+  it('uses the entry image for the token unless the token has its own image', () => {
+    const image = 'data:image/png;base64,AAAA';
+    const custom = 'data:image/png;base64,BBBB';
+    expect(resolveCompendiumTokenConfig(undefined, undefined, '#dc2626', { image }).image).toBe(image);
+    expect(resolveCompendiumTokenConfig({ image: custom }, undefined, '#dc2626', { image }).image).toBe(custom);
+  });
+
   const goblin: InventoryItem = {
     id: 'goblin-1',
     name: 'Goblin',
