@@ -527,6 +527,38 @@
       "description": "Adeptus Evangelion v4 character sheet",
       "file": "presets/adeptus_evangelion_v4.json",
       "gameSystem": "Fate Core"
+    },
+    {
+      "id": "67",
+      "name": "Digimon (Partner)",
+      "author": "@SampiChampi",
+      "description": "A simple sheet for the partner, aka the digimon",
+      "file": "presets/digimon_partner.json",
+      "gameSystem": "Digimon Digital Adventures 2.0"
+    },
+    {
+      "id": "68",
+      "name": "Digimon (Partner) (Spanish)",
+      "author": "@SampiChampi",
+      "description": "A simple sheet for the partner, aka the digimon",
+      "file": "presets/digimon_partner_spanish.json",
+      "gameSystem": "Digimon Digital Adventures 2.0"
+    },
+    {
+      "id": "69",
+      "name": "Digimon (Tamer)",
+      "author": "@SampiChampi",
+      "description": "A simple sheet for the tamer, aka the human",
+      "file": "presets/digimon_tamer.json",
+      "gameSystem": "Digimon Digital Adventures 2.0"
+    },
+    {
+      "id": "70",
+      "name": "Digimon (Tamer) (Spanish)",
+      "author": "@SampiChampi",
+      "description": "A simple sheet for the tamer, aka the human",
+      "file": "presets/digimon_tamer_spanish.json",
+      "gameSystem": "Digimon Digital Adventures 2.0"
     }
   ],
   "themes": [
