@@ -3,6 +3,7 @@ import { getCardTableBackDesign, getCardTableCards, getCardTableDiscardedCards, 
 import { formatDiceExpression, formatDiceRollDetail, formatDiceStep, rollDiceExpression, type DiceExpressionRollResult } from '../../utils/diceExpression';
 import { describePoolGroups, evaluatePoolRoll, formatPoolDice, getRollPlan } from '../../utils/dicePool';
 import type { DiceResultDie, DiceResultView } from '../../utils/diceResult';
+import { formatFaceText } from '../../utils/diceFaces';
 import { resolveDiceExpressionField } from '../../utils/inlineDice';
 import { compareValues, findItemIndex, flattenRollDice, formatNumber, isAnyTarget, itemKey, itemOptions, itemTitle, plural, resolveThreshold, ROLL_OUTPUTS, rollResultData, SHOW_RESULT_PARAM } from '../helpers';
 import { DEFAULT_STEP_DICE_CHAIN } from './numeric';
@@ -157,7 +158,7 @@ function rollGroups(widget: Widget, groups: DiceGroup[], modifier: number): Effe
     kind: 'neutral',
   };
   return {
-    text: `Rolled ${notation} = ${summary}`,
+    text: `Rolled ${notation} = ${formatFaceText(summary)}`,
     rolls: [{ title, view }],
     actions: [{ widgetId: widget.id, kind: 'roll', total, dice: numbers, text: notation }],
     result: rollResultData(total, numbers),

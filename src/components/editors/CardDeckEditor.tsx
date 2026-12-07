@@ -11,6 +11,7 @@ import CardDeckBulkDeleteDialog from './CardDeckBulkDeleteDialog';
 import CardDeckPositionDialog from './CardDeckPositionDialog';
 import type { EditorProps } from './types';
 import { CollapsibleSection } from './CollapsibleSection';
+import { GameIconField } from './GameIconField';
 
 const inputClass = 'w-full rounded-theme border border-theme-border bg-theme-paper px-2 py-1.5 text-sm text-theme-ink focus:border-theme-accent focus:outline-none';
 
@@ -161,6 +162,8 @@ export function CardTableEditor({ widget, updateData }: EditorProps) {
             originBackTextColor: nextDesign.textColor,
             originBackSymbol: nextDesign.symbol,
             originBackText: nextDesign.text,
+            originBackIcon: nextDesign.icon,
+            originBackIconColor: nextDesign.iconColor,
             originBackPattern: nextDesign.pattern,
           }
         : card;
@@ -170,6 +173,8 @@ export function CardTableEditor({ widget, updateData }: EditorProps) {
       cardTableBackTextColor: nextDesign.textColor,
       cardTableBackSymbol: nextDesign.symbol,
       cardTableBackText: nextDesign.text,
+      cardTableBackIcon: nextDesign.icon,
+      cardTableBackIconColor: nextDesign.iconColor,
       cardTableBackPattern: nextDesign.pattern,
       cardTableCards: localCards.map(updateOwnedCardBack),
       cardTableDiscardedCards: discardedCards.map(updateOwnedCardBack),
@@ -269,6 +274,8 @@ export function CardTableEditor({ widget, updateData }: EditorProps) {
       originBackTextColor: backDesign.textColor,
       originBackSymbol: backDesign.symbol,
       originBackText: backDesign.text,
+      originBackIcon: backDesign.icon,
+      originBackIconColor: backDesign.iconColor,
       originBackPattern: backDesign.pattern,
     }));
     setLocalCards(addToTop ? [...nextCards, ...localCards] : [...localCards, ...nextCards]);
@@ -456,6 +463,13 @@ export function CardTableEditor({ widget, updateData }: EditorProps) {
               className={`${inputClass} mt-1 font-normal`}
             />
           </label>
+          <GameIconField
+            label="Back icon"
+            icon={backDesign.icon}
+            color={backDesign.iconColor}
+            onIconChange={(icon) => updateBackDesign(icon ? { icon } : { icon: undefined, iconColor: undefined })}
+            onColorChange={(iconColor) => updateBackDesign({ iconColor })}
+          />
         </div>
       </CollapsibleSection>
 

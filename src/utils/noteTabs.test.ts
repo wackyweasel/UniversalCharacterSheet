@@ -3,7 +3,9 @@ import type { WidgetData } from '../types';
 import {
   addNoteTab,
   getActiveNoteContent,
+  getNoteCaretPlacement,
   getNoteContentUpdate,
+  getNoteFontSize,
   hasNoteContent,
   removeNoteTab,
   removeNoteTabs,
@@ -11,6 +13,19 @@ import {
 } from './noteTabs';
 
 const apply = (data: WidgetData, update: Partial<WidgetData>): WidgetData => ({ ...data, ...update });
+
+describe('note display settings', () => {
+  it('only accepts known font sizes', () => {
+    expect(getNoteFontSize({ noteFontSize: '1rem' })).toBe('1rem');
+    expect(getNoteFontSize({ noteFontSize: 'url(x)' })).toBeUndefined();
+    expect(getNoteFontSize({})).toBeUndefined();
+  });
+
+  it('places the caret where the user clicked unless set to end', () => {
+    expect(getNoteCaretPlacement({})).toBe('click');
+    expect(getNoteCaretPlacement({ noteCaretPlacement: 'end' })).toBe('end');
+  });
+});
 
 describe('note tabs', () => {
   it('removes several tabs and keeps a sensible active tab', () => {

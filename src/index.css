@@ -3918,7 +3918,7 @@ button.dice-result__die--selectable:hover {
   .notes-rich-text__content {
     color: var(--color-ink);
     font-family: var(--font-body);
-    font-size: 0.75rem;
+    font-size: var(--notes-font-size, 0.75rem);
     line-height: 1.35;
     min-height: 100%;
     outline: none;
@@ -3970,7 +3970,7 @@ button.dice-result__die--selectable:hover {
   .notes-rich-text__placeholder {
     color: var(--color-muted);
     font-family: var(--font-body);
-    font-size: 0.75rem;
+    font-size: var(--notes-font-size, 0.75rem);
     left: 4px;
     pointer-events: none;
     position: absolute;
@@ -6450,6 +6450,19 @@ button.event-flow__line:hover {
   line-height: 1;
   max-width: 100%;
   overflow: hidden;
+}
+
+.card-deck-dom-back__icon {
+  display: block;
+  flex: 0 1 auto;
+  height: clamp(28px, calc(var(--card-back-height) * 0.3), 110px);
+  width: clamp(28px, calc(var(--card-back-height) * 0.3), 110px);
+}
+
+.card-deck-dom-back__icon svg {
+  display: block;
+  height: 100%;
+  width: 100%;
 }
 
 .card-deck-dom-back__text {

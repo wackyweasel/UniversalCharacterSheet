@@ -12,6 +12,7 @@ import { AddMultipleToggle, SelectionActions } from './StructureDialogControls';
 import { DEFAULT_MODIFIER_RANGES, formatSignedNumber, getModifierForValue, SECONDARY_PRIMARY_LABEL } from '../../utils/modifierRanges';
 import { formatNumberWithSign, hasExplicitPositiveSign } from '../../utils/numberFormatting';
 import { getNumberDisplayLayout, getNumberDisplayListLayout } from '../../utils/numberDisplayLayout';
+import { BackgroundIcon } from './ItemArt';
 
 interface Props {
   widget: Widget;
@@ -371,9 +372,10 @@ export default function NumberDisplayWidget({ widget, mode, width, height, showF
           return (
           <div 
             key={idx} 
-            className="relative flex flex-col items-center justify-center overflow-visible rounded-theme border border-theme-border bg-theme-paper"
+            className="relative isolate flex flex-col items-center justify-center overflow-visible rounded-theme border border-theme-border bg-theme-paper"
             style={showDisplayNumberButtons ? { ...boxStyle, containerType: 'inline-size' } : boxStyle}
           >
+            <BackgroundIcon icon={item.icon} color={item.iconColor} opacity={item.iconOpacity} />
             {showSecondaryDisplayNumbers && <span aria-hidden className="min-h-0" style={{ flex: '1 1 0%' }} />}
             <div
               className="flex max-w-full items-center justify-center"

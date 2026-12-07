@@ -9,6 +9,7 @@ import { getCroppedMediaStyle, getImageCrop } from '../../utils/imageCrop';
 import { ImageUploadButton } from '../ImageUploadButton';
 import { ImageTitleControls } from '../editors/ImageTitleControls';
 import { WidgetEmptyState } from './WidgetPrimitives';
+import { GameIcon } from './ItemArt';
 
 interface Props {
   widget: Widget;
@@ -94,6 +95,8 @@ export default function ImageWidget({ widget, mode, width, height, showUploadCon
   const {
     label,
     imageUrl = '',
+    imageIcon,
+    imageIconColor,
     imageShape = 'rectangle',
     imageBorderStyle = 'line',
     imageFrameThickness,
@@ -401,7 +404,7 @@ export default function ImageWidget({ widget, mode, width, height, showUploadCon
 
       <div
         ref={frameRef}
-        className={`image-widget__frame relative bg-theme-background ${!imageUrl ? 'image-widget__frame--empty' : ''} ${isVerticalMode || imageShape === 'circle' ? '' : 'flex-1'}`}
+        className={`image-widget__frame relative bg-theme-background ${!imageUrl && !imageIcon ? 'image-widget__frame--empty' : ''} ${isVerticalMode || imageShape === 'circle' ? '' : 'flex-1'}`}
         data-shape={imageShape}
         style={frameStyle}
       >
@@ -442,6 +445,10 @@ export default function ImageWidget({ widget, mode, width, height, showUploadCon
                 }}
               />
             )
+          ) : imageIcon ? (
+            <div className="flex h-full w-full items-center justify-center p-[8%] text-theme-ink">
+              <GameIcon name={imageIcon} color={imageIconColor} className="h-full w-full" />
+            </div>
           ) : mode === 'print' ? null : showUploadControl ? (
             <ImageUploadButton
               ariaLabel="Add image or GIF"

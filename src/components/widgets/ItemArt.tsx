@@ -1,6 +1,7 @@
 import { CSSProperties, useEffect, useState } from 'react';
 import type { InventoryItem } from '../../types';
-import { GameIconSet, getLoadedGameIcons, isHexColor, loadGameIcons } from '../../utils/gameIcons';
+import { GameIconSet, getLoadedGameIcons, isHexColor, loadGameIcons, normalizeIconOpacity } from '../../utils/gameIcons';
+import { hasIconFace, splitFaceParts } from '../../utils/diceFaces';
 
 export function useGameIcons(enabled = true): GameIconSet | null {
   const [icons, setIcons] = useState<GameIconSet | null>(getLoadedGameIcons);
@@ -22,6 +23,38 @@ export function GameIcon({ name, className = 'h-5 w-5', color }: { name: string;
   const style = isHexColor(color) ? { color } : undefined;
   // The markup comes from the bundled icon set and is only looked up by name, never taken from user data.
   return <svg viewBox="0 0 512 512" aria-hidden="true" className={`shrink-0 ${className}`} style={style} dangerouslySetInnerHTML={body ? { __html: body } : undefined} />;
+}
+
+/**
+ * A large icon faintly drawn behind a widget's content, in the surrounding text color unless `color` is set.
+ * The parent must be `relative isolate` (and clip its own corners): the icon sits behind everything else in it.
+ */
+export function BackgroundIcon({ icon, color, opacity, large = false }: { icon?: string; color?: string; opacity?: number; large?: boolean }) {
+  if (!icon) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 -z-10 flex items-center justify-center ${large ? 'overflow-hidden' : 'p-[6%]'}`}
+      style={{ opacity: normalizeIconOpacity(opacity) }}
+    >
+      {/* Large icons are bigger than the box and cropped by it, so they stay big on wide, short buttons. */}
+      <GameIcon name={icon} color={color} className={large ? 'aspect-square h-[170%]' : 'h-full w-full'} />
+    </span>
+  );
+}
+
+/** Text that may contain icon faces (`icon:sword`), with the icons drawn inline and sized to the text. */
+export function FaceContent({ text, iconClassName = 'inline-block h-[1.1em] w-[1.1em] align-[-0.2em]' }: { text: string; iconClassName?: string }) {
+  if (!hasIconFace(text)) return <>{text}</>;
+  return (
+    <>
+      {splitFaceParts(text).map((part, index) => (
+        part.type === 'icon'
+          ? <GameIcon key={index} name={part.name} className={iconClassName} />
+          : <span key={index}>{part.value}</span>
+      ))}
+    </>
+  );
 }
 
 /** The item's uploaded image or library icon, or nothing when it has neither. `fit` sets how an image fills its box. */

@@ -6,6 +6,7 @@ import { PoolResource, PoolRestoreTarget } from '../../types';
 import { collectLabels, evaluateFormula, getAvailableLabels } from '../../utils/formulaEngine';
 import { getHealDiceExpression, parseDiceExpression } from '../../utils/diceExpression';
 import { CollapsibleSection } from './CollapsibleSection';
+import { GameIconField } from './GameIconField';
 
 interface PoolTargetInfo {
   widgetId: string;
@@ -256,6 +257,17 @@ export function RestButtonEditor({ widget, updateData }: EditorProps) {
               )}
             </div>
           </div>
+
+          <GameIconField
+            label="Background icon"
+            icon={widget.data.backgroundIcon}
+            color={widget.data.backgroundIconColor}
+            opacity={widget.data.backgroundIconOpacity}
+            showOpacity
+            onIconChange={(icon) => updateData(icon ? { backgroundIcon: icon } : { backgroundIcon: undefined, backgroundIconColor: undefined, backgroundIconOpacity: undefined })}
+            onColorChange={(backgroundIconColor) => updateData({ backgroundIconColor })}
+            onOpacityChange={(backgroundIconOpacity) => updateData({ backgroundIconOpacity })}
+          />
         </div>
       </CollapsibleSection>
 

@@ -26,9 +26,13 @@ import {
   addNoteTab,
   getActiveNoteContent,
   getActiveNoteTab,
+  getNoteCaretPlacement,
   getNoteContentUpdate,
+  getNoteFontSize,
   getNoteTabs,
+  getNoteTypingFontSize,
   hasNoteContent,
+  NOTE_FONT_SIZES,
   removeNoteTabs,
   renameNoteTab,
 } from '../../utils/noteTabs';
@@ -76,6 +80,9 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
   const suppressTabClickRef = useRef(false);
   const [isDraggingTabs, setIsDraggingTabs] = useState(false);
   const tabListRef = useRef<HTMLDivElement>(null);
+  // Where the click that opened the editor landed, so the caret can be placed there.
+  const pendingCaretPointRef = useRef<{ x: number; y: number } | null>(null);
+  const defaultFontSize = getNoteFontSize(widget.data);
 
   const initialContent = richText ?? plainTextToHtml(text);
   const editor = useEditor({
@@ -86,6 +93,19 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
       attributes: {
         class: 'notes-rich-text__content',
         'aria-label': label ? `${label} notes` : 'Notes',
+      },
+      // Typed text takes the size last picked in the toolbar unless the caret is already in sized text.
+      handleTextInput: (view, from, to, inputText) => {
+        const size = getNoteTypingFontSize(widgetDataRef.current);
+        const textStyle = view.state.schema.marks.textStyle;
+        if (!size || !textStyle) return false;
+        const marks = view.state.storedMarks ?? view.state.doc.resolve(from).marks();
+        const current = marks.find((mark) => mark.type === textStyle);
+        if (current?.attrs.fontSize) return false;
+        const tr = view.state.tr.insertText(inputText, from, to);
+        tr.addMark(from, from + inputText.length, textStyle.create({ ...current?.attrs, fontSize: size }));
+        view.dispatch(tr);
+        return true;
       },
     },
     onUpdate: ({ editor: currentEditor }) => {
@@ -217,7 +237,14 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
 
   useEffect(() => {
     if (editor && !editor.isDestroyed && editor.getHTML() !== initialContent) {
+      const { from, to } = editor.state.selection;
+      const wasFocused = editor.isFocused;
       editor.commands.setContent(initialContent, { emitUpdate: false });
+      if (wasFocused) {
+        // setContent resets the caret to the start; keep it where the user was typing.
+        const size = editor.state.doc.content.size;
+        editor.commands.setTextSelection({ from: Math.min(from, size), to: Math.min(to, size) });
+      }
     }
   }, [editor, initialContent]);
 
@@ -241,7 +268,35 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
 
   useEffect(() => {
     if (!isContentEditing || !editor || editor.isDestroyed) return;
-    const frame = window.requestAnimationFrame(() => editor.commands.focus('end'));
+    let frame = 0;
+    // The editor view mounts after the preview is swapped out, so wait for it before focusing.
+    const placeCaret = (attemptsLeft: number) => {
+      if (editor.isDestroyed) return;
+      let isMounted = false;
+      try {
+        isMounted = editor.view.dom.isConnected;
+      } catch {
+        isMounted = false;
+      }
+      if (!isMounted) {
+        if (attemptsLeft > 0) frame = window.requestAnimationFrame(() => placeCaret(attemptsLeft - 1));
+        return;
+      }
+      const point = pendingCaretPointRef.current;
+      pendingCaretPointRef.current = null;
+      // Never let focus() scroll into view: it pans the whole sheet when zoomed in.
+      const position = getNoteCaretPlacement(widgetDataRef.current) === 'click' && point
+        ? editor.view.posAtCoords({ left: point.x, top: point.y })?.pos
+        : undefined;
+      if (position !== undefined) {
+        editor.commands.focus(position, { scrollIntoView: false });
+        return;
+      }
+      editor.commands.focus('end', { scrollIntoView: false });
+      const scroller = editorScrollRef.current;
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    };
+    frame = window.requestAnimationFrame(() => placeCaret(10));
     return () => window.cancelAnimationFrame(frame);
   }, [editor, isContentEditing]);
 
@@ -527,6 +582,7 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
       )}
       <div
         className={`notes-rich-text ${isAutoHeight ? 'notes-rich-text--auto' : 'flex-1 min-h-0'}`}
+        style={defaultFontSize ? ({ '--notes-font-size': defaultFontSize } as React.CSSProperties) : undefined}
         role={noteTabs.length > 0 ? 'tabpanel' : undefined}
         aria-label={noteTabs.length > 0 ? activeTab?.name : undefined}
       >
@@ -563,10 +619,13 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
               <span className="sr-only">Font size</span>
               <select
                 aria-label="Font size"
-                value={toolbarState?.fontSize ?? ''}
+                value={toolbarState?.fontSize ?? getNoteTypingFontSize(widget.data) ?? ''}
                 onChange={(event) => {
                   const fontSize = event.target.value;
                   runEditorCommand(() => {
+                    if (editor.state.selection.empty) {
+                      updateWidgetData(widget.id, { noteTypingFontSize: fontSize || undefined });
+                    }
                     if (fontSize) {
                       editor.chain().focus().setFontSize(fontSize).run();
                     } else {
@@ -576,14 +635,9 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
                 }}
               >
                 <option value="">Default</option>
-                <option value="0.5rem">8 px</option>
-                <option value="0.625rem">10 px</option>
-                <option value="0.75rem">12 px</option>
-                <option value="0.875rem">14 px</option>
-                <option value="1rem">16 px</option>
-                <option value="1.25rem">20 px</option>
-                <option value="1.5rem">24 px</option>
-                <option value="2rem">32 px</option>
+                {NOTE_FONT_SIZES.map((size) => (
+                  <option key={size.value} value={size.value}>{size.label}</option>
+                ))}
               </select>
             </label>
             <div className="notes-rich-text__divider" />
@@ -630,8 +684,9 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
           onFocus={handleTextFocus}
           onBlur={handleTextBlur}
           onMouseDown={(event) => event.stopPropagation()}
-          onClick={() => {
+          onClick={(event) => {
             if (canEditContent) {
+              pendingCaretPointRef.current = event.detail === 0 ? null : { x: event.clientX, y: event.clientY };
               setIsContentEditing(true);
               setIsToolbarVisible(true);
             }

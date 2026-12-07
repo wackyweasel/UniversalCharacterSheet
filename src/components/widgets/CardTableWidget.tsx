@@ -18,6 +18,7 @@ import CardDeckInspectDialog from '../card-table/CardDeckInspectDialog';
 import CardDeckDiscardDialog from '../card-table/CardDeckDiscardDialog';
 import { EyeIcon, HandIcon, LayersIcon, ResetIcon, ShuffleIcon } from '../icons';
 import { Tooltip } from '../Tooltip';
+import { GameIcon } from './ItemArt';
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
@@ -285,7 +286,8 @@ export default function CardTableWidget({ widget, mode, interactive = true, rend
             ) : (
               <>
                 {topCardBackDesign.text && <span className="card-deck-fallback__back-text">{topCardBackDesign.text}</span>}
-                {topCardBackDesign.symbol ? <span className="card-deck-fallback__back-symbol">{topCardBackDesign.symbol}</span> : <LayersIcon className="h-7 w-7" />}
+                {topCardBackDesign.icon && <GameIcon name={topCardBackDesign.icon} color={topCardBackDesign.iconColor} className="h-9 w-9" />}
+                {topCardBackDesign.symbol ? <span className="card-deck-fallback__back-symbol">{topCardBackDesign.symbol}</span> : !topCardBackDesign.icon && <LayersIcon className="h-7 w-7" />}
               </>
             )}
           </div>

@@ -4,6 +4,7 @@ import { EditorProps } from './types';
 import { getImageCrop, ImageCropInsets } from '../../utils/imageCrop';
 import { Tooltip } from '../Tooltip';
 import { ImageUploadButton } from '../ImageUploadButton';
+import { GameIconField } from './GameIconField';
 import { CollapsibleSection } from './CollapsibleSection';
 import { ImageTitleControls } from './ImageTitleControls';
 import {
@@ -49,6 +50,8 @@ const CROP_HANDLE_CLASSES: Record<CropEdge, string> = {
 export function ImageEditor({ widget, updateData }: EditorProps) {
   const {
     imageUrl = '',
+    imageIcon,
+    imageIconColor,
     imageShape = 'rectangle',
     imageBorderStyle = 'line',
     imageFrameThickness,
@@ -150,6 +153,8 @@ export function ImageEditor({ widget, updateData }: EditorProps) {
           <ImageUploadButton
             onImageReady={(dataUrl) => updateData({
               imageUrl: dataUrl,
+              imageIcon: undefined,
+              imageIconColor: undefined,
               imageCropTop: 0,
               imageCropRight: 0,
               imageCropBottom: 0,
@@ -170,6 +175,17 @@ export function ImageEditor({ widget, updateData }: EditorProps) {
               Remove
             </button>
           )}
+        </div>
+        <div className="mt-3">
+          <GameIconField
+            label="Or use an icon"
+            icon={imageIcon}
+            color={imageIconColor}
+            onIconChange={(icon) => updateData(icon
+              ? { imageIcon: icon, imageUrl: '', imageCropTop: 0, imageCropRight: 0, imageCropBottom: 0, imageCropLeft: 0 }
+              : { imageIcon: undefined, imageIconColor: undefined })}
+            onColorChange={(color) => updateData({ imageIconColor: color })}
+          />
         </div>
         {imageUrl && (
           <div className="image-editor__crop mt-4">
@@ -230,7 +246,7 @@ export function ImageEditor({ widget, updateData }: EditorProps) {
             </div>
           </div>
         )}
-        {!imageUrl && <div className="image-editor__empty-state">No image selected</div>}
+        {!imageUrl && !imageIcon && <div className="image-editor__empty-state">No image selected</div>}
       </CollapsibleSection>
 
       <CollapsibleSection>

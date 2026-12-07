@@ -1,5 +1,6 @@
 import { EditorProps } from './types';
 import { CollapsibleSection } from './CollapsibleSection';
+import { GameIconField } from './GameIconField';
 import { DEFAULT_EVENT_BUTTON_TEXT } from '../widgets/EventButtonWidget';
 
 interface ColorFieldProps {
@@ -83,6 +84,16 @@ export function EventButtonEditor({ widget, updateData }: EditorProps) {
             label="Text color"
             value={buttonTextColor}
             onChange={(value) => updateData({ buttonTextColor: value })}
+          />
+          <GameIconField
+            label="Background icon"
+            icon={widget.data.backgroundIcon}
+            color={widget.data.backgroundIconColor}
+            opacity={widget.data.backgroundIconOpacity}
+            showOpacity
+            onIconChange={(icon) => updateData(icon ? { backgroundIcon: icon } : { backgroundIcon: undefined, backgroundIconColor: undefined, backgroundIconOpacity: undefined })}
+            onColorChange={(backgroundIconColor) => updateData({ backgroundIconColor })}
+            onOpacityChange={(backgroundIconOpacity) => updateData({ backgroundIconOpacity })}
           />
         </div>
       </CollapsibleSection>

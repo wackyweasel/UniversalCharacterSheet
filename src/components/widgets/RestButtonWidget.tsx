@@ -7,6 +7,7 @@ import { emitWidgetAction } from '../../events/runtime';
 import { Tooltip } from '../Tooltip';
 import { XIcon } from '../icons';
 import { WidgetEmptyState } from './WidgetPrimitives';
+import { BackgroundIcon } from './ItemArt';
 import { trackGoatCounterEvent } from '../../utils/goatCounter';
 import { formatDiceExpression, getHealDiceExpression, parseDiceExpression, rollDiceExpression } from '../../utils/diceExpression';
 import { parseTimeToSeconds } from '../../utils/rest';
@@ -88,6 +89,9 @@ export default function RestButtonWidget({ widget }: Props) {
     buttonText = 'Rest',
     buttonColor,
     buttonTextColor,
+    backgroundIcon,
+    backgroundIconColor,
+    backgroundIconOpacity,
     healToFull = false,
     healFlatAmount = 0,
     poolRestores = [],
@@ -255,12 +259,13 @@ export default function RestButtonWidget({ widget }: Props) {
           <button
             onClick={handleRest}
             onMouseDown={(e) => e.stopPropagation()}
-            className={`widget-control w-full h-full min-w-0 px-3 py-2 text-xs truncate ${isAnimating ? 'scale-95' : ''}`}
+            className={`widget-control relative isolate w-full h-full min-w-0 px-3 py-2 text-xs truncate ${isAnimating ? 'scale-95' : ''}`}
             style={{
               ...(buttonColor ? { backgroundColor: buttonColor } : {}),
               ...(buttonTextColor ? { color: buttonTextColor } : {}),
             }}
           >
+            <BackgroundIcon icon={backgroundIcon} color={backgroundIconColor} opacity={backgroundIconOpacity} large />
             {buttonText}
           </button>
         </Tooltip>

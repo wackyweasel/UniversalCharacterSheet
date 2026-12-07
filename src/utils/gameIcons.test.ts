@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryItem } from '../types';
-import { applyItemArt, cssColorToHex, isGameIconName, isHexColor, searchGameIconNames, withIconColor, withItemArt } from './gameIcons';
+import { applyItemArt, cssColorToHex, DEFAULT_ICON_OPACITY, isGameIconName, isHexColor, normalizeIconOpacity, searchGameIconNames, withIconColor, withItemArt } from './gameIcons';
+
+describe('normalizeIconOpacity', () => {
+  it('keeps opacities within 5% to 100% and falls back to the default', () => {
+    expect(normalizeIconOpacity(0.5)).toBe(0.5);
+    expect(normalizeIconOpacity(0)).toBe(0.05);
+    expect(normalizeIconOpacity(3)).toBe(1);
+    expect(normalizeIconOpacity(undefined)).toBe(DEFAULT_ICON_OPACITY);
+    expect(normalizeIconOpacity('0.8')).toBe(DEFAULT_ICON_OPACITY);
+  });
+});
 
 describe('searchGameIconNames', () => {
   const names = ['broadsword', 'crossed-swords', 'battle-axe', 'sword-in-stone', 'swordman'];

@@ -1,5 +1,6 @@
 import type { Character, TableCell, Widget, WidgetType } from '../types';
 import { getCardTableCards } from './cardTable';
+import { formatFaceText } from './diceFaces';
 import { isCoveredTableCell, validateTableMerges } from './tableCells';
 import { getWidgetTypeLabel } from './widgetMetadata';
 
@@ -155,7 +156,7 @@ function getSearchSegments(widget: Widget): SheetSearchSegment[] {
       data.diceGroups?.forEach((group) => {
         add('Custom die', group.customDiceName);
         group.customFaces?.forEach((face) => {
-          if (!/^[-+]?\d+(?:\.\d+)?$/.test(face.trim())) add('Die face', face);
+          if (!/^[-+]?\d+(?:\.\d+)?$/.test(face.trim())) add('Die face', formatFaceText(face));
         });
       });
       break;

@@ -10,6 +10,9 @@ import { CollapsibleSection } from './CollapsibleSection';
 import { DiceResultOverlayOption } from './DiceResultOverlayOption';
 import { resolveDiceExpressionField } from '../../utils/inlineDice';
 import { useFormulaLabels } from '../../hooks/useFormulaLabels';
+import { formatFaceText, hasIconFace } from '../../utils/diceFaces';
+import { FaceContent } from '../widgets/ItemArt';
+import { DiceFaceIconButton } from './DiceFaceIconButton';
 
 // Type guard to check if a die is a custom die
 const isCustomDie = (die: number | CustomDie): die is CustomDie => {
@@ -62,7 +65,7 @@ const normalizeExplodingSettings = (group: DiceGroup, preferDefaultWhenEmpty = f
 const describeExplodeFaces = (group: DiceGroup): string => {
   const selected = getSelectedExplodeFaces(group);
   if (selected.length === 0) return 'Select faces';
-  if (selected.length <= 3) return selected.join(', ');
+  if (selected.length <= 3) return selected.map(formatFaceText).join(', ');
   return `${selected.length} faces`;
 };
 
@@ -381,7 +384,7 @@ export function DiceRollerEditor({ widget, updateData }: EditorProps) {
                   {group.customDiceName && <span className="font-medium text-theme-ink">{group.customDiceName}:</span>}
                   <span className="italic">Faces:</span>
                   {group.customFaces.map((face, i) => (
-                    <span key={i} className="bg-theme-border/30 px-1 rounded">{face}</span>
+                    <span key={i} className="bg-theme-border/30 px-1 rounded"><FaceContent text={face} /></span>
                   ))}
                 </div>
               ) : null}
@@ -403,7 +406,7 @@ export function DiceRollerEditor({ widget, updateData }: EditorProps) {
                             onChange={() => toggleExplodeFace(index, face)}
                             className="w-3 h-3 border border-theme-border rounded bg-theme-paper text-theme-accent focus:ring-theme-accent"
                           />
-                          <span className="truncate">{face}</span>
+                          <span className="truncate"><FaceContent text={face} /></span>
                         </label>
                       ))}
                     </div>
@@ -516,6 +519,9 @@ export function DiceRollerEditor({ widget, updateData }: EditorProps) {
                 Add
               </button>
             </div>
+            {hasIconFace(newFaceValue) && (
+              <p className="-mt-2 mb-4 text-sm text-theme-muted">Preview: <span className="text-theme-ink"><FaceContent text={newFaceValue} /></span></p>
+            )}
 
             {/* Current faces */}
             <div className="mb-4">
@@ -531,7 +537,7 @@ export function DiceRollerEditor({ widget, updateData }: EditorProps) {
                       key={i} 
                       className="flex items-center gap-1 bg-theme-border/30 px-2 py-1 rounded-button group"
                     >
-                      <span className="text-theme-ink">{face}</span>
+                      <span className="text-theme-ink"><FaceContent text={face} /></span>
                       <button
                         onClick={() => removeCustomFace(i)}
                         className="text-red-500 hover:text-red-700 text-xs opacity-60 group-hover:opacity-100"
@@ -557,6 +563,7 @@ export function DiceRollerEditor({ widget, updateData }: EditorProps) {
                     {val}
                   </button>
                 ))}
+                <DiceFaceIconButton onPick={(face) => setNewFaceValue(prev => prev ? `${prev},${face}` : face)} />
               </div>
             </div>
 

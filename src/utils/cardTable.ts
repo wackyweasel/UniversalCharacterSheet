@@ -1,4 +1,5 @@
 import type { CardTableBackDesign, CardTableCard, WidgetData } from '../types';
+import { isGameIconName, isHexColor } from './gameIcons';
 
 export type CardTableContentLayout = 'empty' | 'title' | 'symbol' | 'body' | 'title-symbol' | 'title-body' | 'symbol-body' | 'title-symbol-body';
 
@@ -46,6 +47,8 @@ export function normalizeCardTableCards(cards: unknown, idPrefix: string): CardT
       originBackTextColor: typeof value.originBackTextColor === 'string' ? value.originBackTextColor : undefined,
       originBackSymbol: normalizeCardText(value.originBackSymbol) || undefined,
       originBackText: normalizeCardText(value.originBackText) || undefined,
+      originBackIcon: isGameIconName(value.originBackIcon) ? value.originBackIcon : undefined,
+      originBackIconColor: isHexColor(value.originBackIconColor) ? value.originBackIconColor : undefined,
       originBackPattern: normalizeCardPattern(value.originBackPattern),
     }];
   });
@@ -65,6 +68,8 @@ export function getCardTableBackDesign(data: WidgetData): CardTableBackDesign {
     textColor: data.cardTableBackTextColor,
     symbol: data.cardTableBackSymbol,
     text: data.cardTableBackText,
+    icon: isGameIconName(data.cardTableBackIcon) ? data.cardTableBackIcon : undefined,
+    iconColor: isHexColor(data.cardTableBackIconColor) ? data.cardTableBackIconColor : undefined,
     pattern: data.cardTableBackPattern ?? 'crosshatch',
   };
 }
@@ -75,6 +80,8 @@ export function getCardOriginBackDesign(card: CardTableCard): CardTableBackDesig
     textColor: card.originBackTextColor,
     symbol: card.originBackSymbol,
     text: card.originBackText,
+    icon: card.originBackIcon,
+    iconColor: card.originBackIconColor,
     pattern: card.originBackPattern ?? 'crosshatch',
   };
 }
@@ -118,6 +125,8 @@ export function normalizeCardTableOrigins(
       originBackTextColor: hasOrigin ? card.originBackTextColor : backDesign.textColor,
       originBackSymbol: hasOrigin ? card.originBackSymbol : backDesign.symbol,
       originBackText: hasOrigin ? card.originBackText : backDesign.text,
+      originBackIcon: hasOrigin ? card.originBackIcon : backDesign.icon,
+      originBackIconColor: hasOrigin ? card.originBackIconColor : backDesign.iconColor,
       originBackPattern: hasOrigin ? card.originBackPattern : backDesign.pattern,
     };
   });

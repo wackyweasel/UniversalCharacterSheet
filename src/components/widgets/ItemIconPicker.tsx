@@ -15,10 +15,12 @@ const QUICK_SEARCHES = [
 interface ItemIconPickerProps {
   value?: string;
   onSelect: (icon: string) => void;
+  /** When given, a "No icon" button removes the current icon. */
+  onClear?: () => void;
   onClose: () => void;
 }
 
-export function ItemIconPicker({ value, onSelect, onClose }: ItemIconPickerProps) {
+export function ItemIconPicker({ value, onSelect, onClear, onClose }: ItemIconPickerProps) {
   const icons = useGameIcons();
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -60,9 +62,14 @@ export function ItemIconPicker({ value, onSelect, onClose }: ItemIconPickerProps
       >
         <div className="flex items-center justify-between border-b border-theme-border px-3 py-2">
           <h2 id="item-icon-picker-title" className="font-heading text-base font-bold">Choose an icon</h2>
-          <button type="button" onClick={onClose} aria-label="Close icon picker" className="widget-control h-7 w-7">
-            <XIcon className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onClear && value && (
+              <button type="button" onClick={onClear} className="widget-control px-2.5 py-1 text-xs">No icon</button>
+            )}
+            <button type="button" onClick={onClose} aria-label="Close icon picker" className="widget-control h-7 w-7">
+              <XIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2 border-b border-theme-border p-3">

@@ -3,6 +3,30 @@ import type { NoteTab, WidgetData } from '../types';
 
 export const DEFAULT_FIRST_NOTE_TAB_NAME = 'Tab 1';
 
+export const NOTE_FONT_SIZES = [
+  { value: '0.5rem', label: '8 px' },
+  { value: '0.625rem', label: '10 px' },
+  { value: '0.75rem', label: '12 px' },
+  { value: '0.875rem', label: '14 px' },
+  { value: '1rem', label: '16 px' },
+  { value: '1.25rem', label: '20 px' },
+  { value: '1.5rem', label: '24 px' },
+  { value: '2rem', label: '32 px' },
+] as const;
+
+/** The widget's default font size, or undefined to use the stylesheet default. */
+export function getNoteFontSize(data: WidgetData): string | undefined {
+  return NOTE_FONT_SIZES.find((size) => size.value === data.noteFontSize)?.value;
+}
+
+export function getNoteTypingFontSize(data: WidgetData): string | undefined {
+  return NOTE_FONT_SIZES.find((size) => size.value === data.noteTypingFontSize)?.value;
+}
+
+export function getNoteCaretPlacement(data: WidgetData): 'click' | 'end' {
+  return data.noteCaretPlacement === 'end' ? 'end' : 'click';
+}
+
 export interface NoteContent {
   text?: string;
   richText?: string;

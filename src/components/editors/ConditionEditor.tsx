@@ -4,13 +4,16 @@ import { usePointerReorder } from '../../hooks';
 import { EditorProps } from './types';
 import { TooltipEditButton } from './TooltipEditButton';
 import { Tooltip } from '../Tooltip';
-import { GripVerticalIcon, TrashIcon } from '../icons';
+import { GripVerticalIcon, SearchIcon, TrashIcon } from '../icons';
 import { CollapsibleSection } from './CollapsibleSection';
 import { EffectsEditButton } from './EffectsEditButton';
+import { GameIcon } from '../widgets/ItemArt';
+import { ItemIconPicker } from '../widgets/ItemIconPicker';
 
 export function ConditionEditor({ widget, updateData }: EditorProps) {
   const { toggleItems = [] } = widget.data;
   const [newItemName, setNewItemName] = useState('');
+  const [iconPickerId, setIconPickerId] = useState<string | null>(null);
   const toggleItemsList = toggleItems as ToggleItem[];
   const toggleItemIdsRef = useRef(new WeakMap<ToggleItem, string>());
   const nextToggleItemIdRef = useRef(0);
@@ -54,6 +57,19 @@ export function ConditionEditor({ widget, updateData }: EditorProps) {
   };
 
   const existingNames = toggleItemsList.map((item) => item.name.toLowerCase());
+  const iconPickerItem = reorderableItems.find((entry) => entry.id === iconPickerId);
+
+  const setItemIcon = (id: string, icon: string | undefined) => {
+    const index = reorderableItems.findIndex((entry) => entry.id === id);
+    if (index < 0) return;
+    const { icon: _previousIcon, ...rest } = toggleItemsList[index];
+    const updatedItem: ToggleItem = icon ? { ...rest, icon } : rest;
+    toggleItemIdsRef.current.set(updatedItem, id);
+    const updated = [...toggleItemsList];
+    updated[index] = updatedItem;
+    updateData({ toggleItems: updated });
+    setIconPickerId(null);
+  };
   const availableSuggestions = SUGGESTIONS.filter(s => !existingNames.includes(s.toLowerCase()));
 
   return (
@@ -88,6 +104,16 @@ export function ConditionEditor({ widget, updateData }: EditorProps) {
                   <span className="block break-words text-theme-ink [overflow-wrap:anywhere]">{item.name}</span>
                   <EffectsEditButton widget={widget} collection="toggleItems" index={idx} onSave={updateData} compact />
                 </div>
+                <Tooltip content={item.icon ? 'Change icon' : 'Add an icon'}>
+                  <button
+                    type="button"
+                    onClick={() => setIconPickerId(id)}
+                    aria-label={item.icon ? `Change icon of ${item.name}` : `Add an icon to ${item.name}`}
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-button border border-theme-border text-theme-ink transition-colors hover:border-theme-accent"
+                  >
+                    {item.icon ? <GameIcon name={item.icon} className="h-5 w-5" /> : <SearchIcon className="h-4 w-4 text-theme-muted" />}
+                  </button>
+                </Tooltip>
                 <TooltipEditButton
                   tooltip={item.tooltip}
                   itemName={item.name}
@@ -144,6 +170,14 @@ export function ConditionEditor({ widget, updateData }: EditorProps) {
           </div>
         )}
       </CollapsibleSection>
+      {iconPickerItem && (
+        <ItemIconPicker
+          value={iconPickerItem.item.icon}
+          onClose={() => setIconPickerId(null)}
+          onClear={() => setItemIcon(iconPickerItem.id, undefined)}
+          onSelect={(icon) => setItemIcon(iconPickerItem.id, icon)}
+        />
+      )}
     </div>
   );
 }

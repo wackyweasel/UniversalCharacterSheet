@@ -86,6 +86,13 @@ export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR_PATTERN.test(value);
 }
 
+export const DEFAULT_ICON_OPACITY = 0.25;
+
+/** An icon opacity between 5% and 100%, or the default for anything else. */
+export function normalizeIconOpacity(value: unknown, fallback = DEFAULT_ICON_OPACITY): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0.05, value)) : fallback;
+}
+
 /** Sets the icon color, or goes back to the theme's color when none is given. */
 export function withIconColor<T extends ItemArtFields>(item: T, color: string | undefined): T {
   const { iconColor: _iconColor, ...rest } = item;
@@ -104,11 +111,12 @@ export function applyItemArt<T extends ItemArtFields>(target: T, art: ItemArtFie
 }
 
 /** An icon as a standalone SVG image (for canvases), or undefined while the icon set has not loaded or the icon is unknown. */
-export function gameIconToImageDataUrl(icon: string | undefined, color = '#ffffff'): string | undefined {
+export function gameIconToImageDataUrl(icon: string | undefined, color = '#ffffff', padding = 0): string | undefined {
   const body = icon ? loadedIconSet?.get(icon) : undefined;
   if (!body) return undefined;
   const fill = isHexColor(color) ? color : '#ffffff';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" color="${fill}" fill="${fill}">${body}</svg>`;
+  const viewBox = padding > 0 ? `${-padding} ${-padding} ${512 + padding * 2} ${512 + padding * 2}` : '0 0 512 512';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="512" height="512" color="${fill}" fill="${fill}">${body}</svg>`;
   return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 }
 

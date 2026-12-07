@@ -7,6 +7,7 @@ import { useDiceResult } from '../../hooks/useDiceResult';
 import { ClearDiceResultButton } from '../ClearDiceResultButton';
 import { Tooltip } from '../Tooltip';
 import { trackGoatCounterEvent } from '../../utils/goatCounter';
+import { formatFaceText, getIconFaceName } from '../../utils/diceFaces';
 import type { DiceResultView } from '../../utils/diceResult';
 import {
   isPhysicalDieSupported,
@@ -119,7 +120,10 @@ export default function DiceTrayWidget({ widget, mode, interactive = true }: Pro
   };
 
   const formatPhysicalFaceLabel = (face: string): string => {
-    const value = face.trim();
+    const trimmed = face.trim();
+    // A lone icon is drawn as a picture later, so it must reach the dice unshortened.
+    if (getIconFaceName(trimmed)) return trimmed;
+    const value = formatFaceText(trimmed);
     if (!value) return '';
 
     const graphemes = splitIntoGraphemes(value);
@@ -465,7 +469,7 @@ export default function DiceTrayWidget({ widget, mode, interactive = true }: Pro
         {(availableDice as (number | CustomDie)[]).map((die, index) => {
           if (isCustomDie(die)) {
             return (
-              <Tooltip key={`custom-${die.name}-${index}`} content={`Add ${die.name} (${die.faces.length} faces: ${die.faces.slice(0, 3).join(', ')}${die.faces.length > 3 ? '...' : ''})` as string}>
+              <Tooltip key={`custom-${die.name}-${index}`} content={`Add ${die.name} (${die.faces.length} faces: ${die.faces.slice(0, 3).map(formatFaceText).join(', ')}${die.faces.length > 3 ? '...' : ''})` as string}>
                 <button
                   onClick={() => addDieToPool(die)}
                   onMouseDown={(e) => e.stopPropagation()}

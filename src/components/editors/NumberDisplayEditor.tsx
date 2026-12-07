@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { DisplayNumber, ModifierRange } from '../../types';
 import { EditorProps } from './types';
 import { LabeledNumberField } from './LabeledNumberField';
+import { GameIconField } from './GameIconField';
 import { TooltipEditButton } from './TooltipEditButton';
 import { Tooltip } from '../Tooltip';
 import { TrashIcon } from '../icons';
@@ -665,6 +666,19 @@ export function NumberDisplayEditor({ widget, updateData }: EditorProps) {
                   </div>
                 </div>
               )}
+
+              <div className="mt-2 border-t border-theme-border pt-2">
+                <GameIconField
+                  label="Background icon"
+                  icon={item.icon}
+                  color={item.iconColor}
+                  opacity={item.iconOpacity}
+                  showOpacity
+                  onIconChange={(icon) => updateItem(idx, icon ? { icon } : { icon: undefined, iconColor: undefined, iconOpacity: undefined })}
+                  onColorChange={(iconColor) => updateItem(idx, { iconColor })}
+                  onOpacityChange={(iconOpacity) => updateItem(idx, { iconOpacity })}
+                />
+              </div>
 
               {showSecondaryNumbers && (
                 <div className="mt-2 border-t border-theme-border pt-2">

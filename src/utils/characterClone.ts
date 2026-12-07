@@ -28,6 +28,8 @@ function cloneCardTableData(data: Widget['data'], widgetId: string): Widget['dat
     originBackTextColor: backDesign.textColor,
     originBackSymbol: backDesign.symbol,
     originBackText: backDesign.text,
+    originBackIcon: backDesign.icon,
+    originBackIconColor: backDesign.iconColor,
     originBackPattern: backDesign.pattern,
   }));
 

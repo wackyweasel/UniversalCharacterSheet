@@ -4,8 +4,10 @@ import { EditorProps } from './types';
 import { CollapsibleSection } from './CollapsibleSection';
 import { Tooltip } from '../Tooltip';
 import { GripVerticalIcon, TrashIcon } from '../icons';
-import { addNoteTab, getActiveNoteTab, getNoteTabs, hasNoteContent, removeNoteTab, renameNoteTab } from '../../utils/noteTabs';
+import { addNoteTab, getActiveNoteTab, getNoteCaretPlacement, getNoteFontSize, getNoteTabs, hasNoteContent, NOTE_FONT_SIZES, removeNoteTab, renameNoteTab } from '../../utils/noteTabs';
 import type { NoteTab } from '../../types';
+
+const selectClass = 'w-full px-2 py-1 border border-theme-border rounded-button bg-theme-paper text-theme-ink text-sm';
 
 export function TextEditor({ widget, updateData }: EditorProps) {
   const tabs = getNoteTabs(widget.data);
@@ -43,6 +45,40 @@ export function TextEditor({ widget, updateData }: EditorProps) {
 
   return (
     <div className="widget-editor widget-editor--text space-y-4">
+      <CollapsibleSection>
+        <div className="widget-editor__section-heading">
+          <h3 id={`notes-text-title-${widget.id}`} className="widget-editor__section-title">Text</h3>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <label htmlFor={`notes-font-size-${widget.id}`} className="mb-1 block text-sm font-medium text-theme-ink">Default font size</label>
+            <select
+              id={`notes-font-size-${widget.id}`}
+              className={selectClass}
+              value={getNoteFontSize(widget.data) ?? ''}
+              onChange={(event) => updateData({ noteFontSize: event.target.value || undefined })}
+            >
+              <option value="">Default (12 px)</option>
+              {NOTE_FONT_SIZES.filter((size) => size.value !== '0.75rem').map((size) => (
+                <option key={size.value} value={size.value}>{size.label}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-theme-muted">Text without its own size from the toolbar uses this size.</p>
+          </div>
+          <div>
+            <label htmlFor={`notes-caret-${widget.id}`} className="mb-1 block text-sm font-medium text-theme-ink">When you click the notes</label>
+            <select
+              id={`notes-caret-${widget.id}`}
+              className={selectClass}
+              value={getNoteCaretPlacement(widget.data)}
+              onChange={(event) => updateData({ noteCaretPlacement: event.target.value === 'end' ? 'end' : undefined })}
+            >
+              <option value="click">Put the cursor where I clicked</option>
+              <option value="end">Always put the cursor at the end</option>
+            </select>
+          </div>
+        </div>
+      </CollapsibleSection>
       <CollapsibleSection>
         <div className="widget-editor__section-heading">
           <h3 id={`notes-tabs-title-${widget.id}`} className="widget-editor__section-title">Tabs</h3>

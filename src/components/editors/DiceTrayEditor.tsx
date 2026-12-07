@@ -6,6 +6,9 @@ import { Tooltip } from '../Tooltip';
 import { LabeledNumberField } from './LabeledNumberField';
 import { CollapsibleSection } from './CollapsibleSection';
 import { DiceResultOverlayOption } from './DiceResultOverlayOption';
+import { DiceFaceIconButton } from './DiceFaceIconButton';
+import { FaceContent } from '../widgets/ItemArt';
+import { hasIconFace } from '../../utils/diceFaces';
 
 // Type guard to check if a die is a custom die
 const isCustomDie = (die: number | CustomDie): die is CustomDie => {
@@ -440,6 +443,9 @@ export function DiceTrayEditor({ widget, updateData }: EditorProps) {
                 Add
               </button>
             </div>
+            {hasIconFace(newFaceValue) && (
+              <p className="-mt-2 mb-4 text-sm text-theme-muted">Preview: <span className="text-theme-ink"><FaceContent text={newFaceValue} /></span></p>
+            )}
 
             {/* Current faces */}
             <div className="mb-4">
@@ -455,7 +461,7 @@ export function DiceTrayEditor({ widget, updateData }: EditorProps) {
                       key={i} 
                       className="flex items-center gap-1 bg-theme-border/30 px-2 py-1 rounded-button group"
                     >
-                      <span className="text-theme-ink">{face}</span>
+                      <span className="text-theme-ink"><FaceContent text={face} /></span>
                       <button
                         onClick={() => removeCustomFace(i)}
                         className="text-red-500 hover:text-red-700 text-xs opacity-60 group-hover:opacity-100"
@@ -481,6 +487,7 @@ export function DiceTrayEditor({ widget, updateData }: EditorProps) {
                     {val}
                   </button>
                 ))}
+                <DiceFaceIconButton onPick={(face) => setNewFaceValue(prev => prev ? `${prev},${face}` : face)} />
               </div>
             </div>
 

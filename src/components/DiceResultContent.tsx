@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DiceResultDieState, DiceResultKind, DiceResultOutput, DiceShape } from '../utils/diceResult';
 import { getDiceShape } from '../utils/diceResult';
+import { FaceContent } from './widgets/ItemArt';
 
 const DIE_STATE_CLASS: Record<DiceResultDieState, string> = {
   plain: '',
@@ -164,7 +165,7 @@ export function DiceResultContent({ output, variant, onBusyChange }: Props) {
             const content = (
               <>
                 <DieShape shape={shape} />
-                <span className="dice-result__die-value">{die.value}</span>
+                <span className="dice-result__die-value"><FaceContent text={die.value} /></span>
               </>
             );
             if (!reroll) return <span key={key} title={die.title} className={className} style={style}>{content}</span>;
@@ -206,7 +207,7 @@ export function DiceResultContent({ output, variant, onBusyChange }: Props) {
             <div className="dice-result-dialog__modifiers">{view.modifiers.join(' ')}</div>
           )}
           {showSummary && (
-            <div className={`dice-result__summary ${SUMMARY_CLASS[view.kind ?? 'neutral']}`}>{view.summary}</div>
+            <div className={`dice-result__summary ${SUMMARY_CLASS[view.kind ?? 'neutral']}`}><FaceContent text={view.summary ?? ''} /></div>
           )}
           {view.note && (
             <div className={`dice-result-dialog__note ${view.note.tone === 'good' ? 'text-green-600' : 'text-red-600'}`}>

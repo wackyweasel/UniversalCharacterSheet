@@ -37,6 +37,14 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.22.2',
+    changes: [
+      'Notes: new default font size setting. A size picked in the toolbar with nothing selected now applies to everything you type afterwards.',
+      'Notes: clicking puts the cursor where you clicked and no longer pans the sheet. A new setting can keep it at the end instead.',
+      'Game icons can now be used in Image widgets, as faint backgrounds on Number display numbers and Rest/Event buttons (color and opacity), on Conditions chips, on the back of Deck of Cards cards, and as custom dice faces.',
+    ],
+  },
+  {
     version: '1.22.1',
     changes: [
       'Item dialog (Inventory, Equipment, Codex and Compendium): reorganized into clear sections. Description, Quantity and Map token can be switched on, while Attributes, Effects, Tags and Grid shape expand on demand.',

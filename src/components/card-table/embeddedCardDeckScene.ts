@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CardTableBackDesign, CardTableCard } from '../../types';
 import { getCardOriginBackDesign, getCardTableContentLayout } from '../../utils/cardTable';
 import { getCardSymbolColumns, getCardSymbolSizeFactor, splitCardSymbols } from '../../utils/cardSymbols';
+import { gameIconToImageDataUrl, getLoadedGameIcons, loadGameIcons } from '../../utils/gameIcons';
 import {
   getCardDeckDragState,
   getCardDeckGatherAnimation,
@@ -131,6 +132,9 @@ const createBackTexture = (
   context.textBaseline = 'middle';
   const hasSymbol = Boolean(design.symbol?.trim());
   const hasText = Boolean(design.text?.trim());
+  const hasIcon = Boolean(design.icon && getLoadedGameIcons()?.has(design.icon));
+  // Text, icon and symbol share the card back from top to bottom.
+  const stackedItems = (hasSymbol ? 1 : 0) + (hasIcon ? 1 : 0);
   if (hasText) {
     context.font = '700 64px Georgia, serif';
     const words = design.text!.trim().split(/\s+/);
@@ -144,17 +148,34 @@ const createBackTexture = (
         lines.push(word);
       }
     });
-    const centerY = hasSymbol ? 225 : 312;
+    const centerY = stackedItems === 0 ? 312 : stackedItems === 1 ? 225 : 150;
     const lineHeight = 72;
     lines.forEach((line, index) => {
       context.fillText(line, 220, centerY + (index - (lines.length - 1) / 2) * lineHeight, 350);
     });
   }
+  const texture = makeTexture(canvas, anisotropy);
   if (hasSymbol) {
-    context.font = `${hasText ? 124 : 168}px "Segoe UI Emoji", "Segoe UI Symbol", Georgia, serif`;
-    context.fillText(design.symbol!.trim(), 220, hasText ? 410 : 312, 330);
+    const both = stackedItems === 2;
+    context.font = `${both ? (hasText ? 90 : 110) : hasText ? 124 : 168}px "Segoe UI Emoji", "Segoe UI Symbol", Georgia, serif`;
+    context.fillText(design.symbol!.trim(), 220, both ? (hasText ? 470 : 430) : hasText ? 410 : 312, 330);
   }
-  return makeTexture(canvas, anisotropy);
+  if (hasIcon) {
+    const both = stackedItems === 2;
+    const size = both ? (hasText ? 110 : 180) : hasText ? 150 : 240;
+    const centerY = both ? (hasText ? 330 : 215) : hasText ? 410 : 312;
+    const url = gameIconToImageDataUrl(design.icon, design.iconColor ?? design.textColor ?? colors.paper);
+    if (url) {
+      // The icon is an image, so it is drawn once it has decoded and the texture is then refreshed.
+      const image = new Image();
+      image.onload = () => {
+        context.drawImage(image, 220 - size / 2, centerY - size / 2, size, size);
+        texture.needsUpdate = true;
+      };
+      image.src = url;
+    }
+  }
+  return texture;
 };
 
 const createBodyGeometry = () => {
@@ -306,6 +327,15 @@ const createBackElement = (
     text.textContent = design.text;
     back.appendChild(text);
   }
+  const iconBody = design.icon ? getLoadedGameIcons()?.get(design.icon) : undefined;
+  if (iconBody) {
+    const icon = document.createElement('span');
+    icon.className = 'card-deck-dom-back__icon';
+    if (design.iconColor) icon.style.color = design.iconColor;
+    // The markup comes from the bundled icon set and is only looked up by name, never taken from user data.
+    icon.innerHTML = `<svg viewBox="0 0 512 512" aria-hidden="true">${iconBody}</svg>`;
+    back.appendChild(icon);
+  }
   if (design.symbol) {
     const symbol = document.createElement('span');
     symbol.className = 'card-deck-dom-back__symbol';
@@ -331,13 +361,14 @@ const resolveBackDesign = (
   registeredDesign: CardTableBackDesign | undefined,
   fallbackColor: string,
 ): ResolvedBackDesign => {
-  if (registeredDesign) return { ...registeredDesign, color: registeredDesign.color ?? fallbackColor };
-  const originDesign = getCardOriginBackDesign(card);
-  return { ...originDesign, color: originDesign.color ?? fallbackColor };
+  const design = registeredDesign ?? getCardOriginBackDesign(card);
+  // The icon library is a lazy chunk; backs with an icon are rebuilt (see the signature) once it has arrived.
+  if (design.icon && !getLoadedGameIcons()) void loadGameIcons().catch(() => undefined);
+  return { ...design, color: design.color ?? fallbackColor };
 };
 
 const cardSignature = (card: CardTableCard, colors: ReturnType<typeof getThemeColors>, backDesign: ResolvedBackDesign) => (
-  `${card.id}\u001f${card.title}\u001f${card.symbol}\u001f${card.body}\u001f${JSON.stringify(backDesign)}\u001f${Object.values(colors).join('\u001f')}`
+  `${card.id}\u001f${card.title}\u001f${card.symbol}\u001f${card.body}\u001f${JSON.stringify(backDesign)}\u001f${backDesign.icon && getLoadedGameIcons() ? 'icons' : ''}\u001f${Object.values(colors).join('\u001f')}`
 );
 
 const screenPosition = (x: number, y: number, width: number, height: number, z = 10) => (

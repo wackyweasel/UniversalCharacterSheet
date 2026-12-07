@@ -9,6 +9,7 @@ import { emitWidgetAction, subscribeEventFirings } from '../../events/runtime';
 import { Tooltip } from '../Tooltip';
 import { PlusIcon } from '../icons';
 import { WidgetEmptyState } from './WidgetPrimitives';
+import { BackgroundIcon } from './ItemArt';
 
 interface Props {
   widget: Widget;
@@ -44,7 +45,7 @@ export default function EventButtonWidget({ widget, mode, height, interactive = 
   const linkedIdsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<number[]>([]);
 
-  const { buttonText, buttonColor, buttonTextColor } = widget.data;
+  const { buttonText, buttonColor, buttonTextColor, backgroundIcon, backgroundIconColor, backgroundIconOpacity } = widget.data;
   const text = buttonText?.trim() || widget.data.label?.trim() || DEFAULT_EVENT_BUTTON_TEXT;
   const canPress = interactive && mode === 'play';
 
@@ -133,12 +134,13 @@ export default function EventButtonWidget({ widget, mode, height, interactive = 
           onClick={press}
           onMouseDown={(event) => event.stopPropagation()}
           aria-label={text}
-          className={`widget-control flex h-full w-full min-w-0 items-center justify-center overflow-hidden px-3 py-2 text-xs transition-transform ${isAnimating ? 'scale-95' : ''} ${canPress && enabled.length === 0 ? 'opacity-60' : ''}`}
+          className={`widget-control relative isolate flex h-full w-full min-w-0 items-center justify-center overflow-hidden px-3 py-2 text-xs transition-transform ${isAnimating ? 'scale-95' : ''} ${canPress && enabled.length === 0 ? 'opacity-60' : ''}`}
           style={{
             ...(buttonColor ? { backgroundColor: buttonColor } : {}),
             ...(buttonTextColor ? { color: buttonTextColor } : {}),
           }}
         >
+          <BackgroundIcon icon={backgroundIcon} color={backgroundIconColor} opacity={backgroundIconOpacity} large />
           {feedback ? (
             <span className="line-clamp-3 min-w-0 break-words text-center font-bold leading-tight animate-fade-in">{feedback}</span>
           ) : (

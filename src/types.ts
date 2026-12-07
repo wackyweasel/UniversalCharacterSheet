@@ -123,6 +123,8 @@ export interface ToggleItem {
   name: string;
   active: boolean;
   tooltip?: string;
+  /** A Game Icons icon shown before the name. */
+  icon?: string;
   effects?: ItemEffect[];
 }
 
@@ -152,6 +154,8 @@ export interface CardTableBackDesign {
   textColor?: string;
   symbol?: string;
   text?: string;
+  icon?: string;
+  iconColor?: string;
   pattern: CardTableBackPattern;
 }
 
@@ -169,6 +173,8 @@ export interface CardTableCard {
   originBackTextColor?: string;
   originBackSymbol?: string;
   originBackText?: string;
+  originBackIcon?: string;
+  originBackIconColor?: string;
   originBackPattern?: CardTableBackPattern;
 }
 
@@ -408,6 +414,10 @@ export interface DisplayNumber {
   secondaryValueLabel?: string;
   secondaryValueFormula?: string;
   tooltip?: string;
+  /** A Game Icons icon drawn faintly behind the number. */
+  icon?: string;
+  iconColor?: string;
+  iconOpacity?: number;
 }
 
 export interface FormItem {
@@ -645,6 +655,11 @@ export interface WidgetData {
   // Notes tabs: when present, note content lives in the tabs instead of text/richText.
   noteTabs?: NoteTab[];
   activeNoteTabId?: string;
+  // Notes: widget-wide default font size (CSS value) and where the caret lands when the notes open for editing.
+  noteFontSize?: string;
+  // Size picked from the toolbar with no text selected; applies to text typed from then on.
+  noteTypingFontSize?: string;
+  noteCaretPlacement?: 'click' | 'end';
   // Label
   labelAlignment?: 'left' | 'center' | 'right';
   labelTextColor?: string;
@@ -743,6 +758,9 @@ export interface WidgetData {
   mixedFieldsAlignment?: 'left' | 'center' | 'right';
   // Image
   imageUrl?: string;
+  // Image: a Game Icons icon shown instead of an uploaded image.
+  imageIcon?: string;
+  imageIconColor?: string;
   imageShape?: 'rectangle' | 'oval' | 'circle';
   imageBorderStyle?: 'none' | 'line' | 'double-line' | 'inset' | 'halo';
   imageFrameThickness?: number;
@@ -794,6 +812,10 @@ export interface WidgetData {
   buttonText?: string;
   buttonColor?: string;
   buttonTextColor?: string;
+  // Rest and Event buttons: a Game Icons icon drawn faintly behind the label.
+  backgroundIcon?: string;
+  backgroundIconColor?: string;
+  backgroundIconOpacity?: number;
   healToFull?: boolean;
   healRandomDice?: DiceGroup[];
   healDiceExpression?: string;
@@ -868,6 +890,8 @@ export interface WidgetData {
   cardTableBackTextColor?: string;
   cardTableBackSymbol?: string;
   cardTableBackText?: string;
+  cardTableBackIcon?: string;
+  cardTableBackIconColor?: string;
   cardTableBackPattern?: CardTableBackPattern;
   cardTableShowDiscard?: boolean;
   cardTableShowGrabAll?: boolean;

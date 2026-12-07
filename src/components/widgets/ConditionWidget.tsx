@@ -6,6 +6,7 @@ import { useStore } from '../../store/useStore';
 import { addTimelineEvent } from '../../store/useTimelineStore';
 import { Tooltip } from '../Tooltip';
 import { WidgetEmptyState } from './WidgetPrimitives';
+import { GameIcon } from './ItemArt';
 import { AddMultipleToggle, SelectionActions } from './StructureDialogControls';
 
 interface Props {
@@ -298,6 +299,7 @@ export default function ConditionWidget({ widget, mode, showFieldControls = true
                   : 'bg-theme-paper text-theme-ink hover:opacity-80'
               }`}
             >
+              {item.icon && <GameIcon name={item.icon} className="mr-1 inline-block h-[1.1em] w-[1.1em] align-[-0.2em]" />}
               <InlineFormulaText text={item.name} />
             </button>
           );

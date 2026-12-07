@@ -6,6 +6,8 @@ import { useDiceSettingsStore } from '../store/useDiceSettingsStore';
 import { isExtraDiceShapeSupported } from '../utils/extraDiceShapes';
 import { getVirtualDie, isNativePhysicalDie, repeatLabels } from '../utils/virtualDice';
 import { cloneDieDefinition, installCoinResultFix, installExtraDiceShapes } from './diceBoxShapes';
+import { formatFaceText, getIconFaceName, hasIconFace } from '../utils/diceFaces';
+import { gameIconToImageDataUrl, loadGameIcons } from '../utils/gameIcons';
 
 export interface PhysicalDieRequest {
   faces: number;
@@ -174,7 +176,24 @@ export const applyDiceTheme = async (diceBox: DiceBox, theme?: DiceRenderTheme) 
   return colorSet;
 };
 
-const getDieType = (diceBox: DiceBox, die: PhysicalDieRequest) => {
+const IMAGE_LABEL_PATTERN = /\.(png|jpg|gif|webp)$/i;
+
+/**
+ * Icon faces become images, which the dice library loads from any label that ends in an image extension (the fragment
+ * is ignored by data URLs). A face mixing an icon with other values has no room for a picture, so it names its icons.
+ */
+const resolveIconLabels = async (labels: string[], color: string): Promise<string[]> => {
+  if (!labels.some(hasIconFace)) return labels;
+  await loadGameIcons();
+  return labels.map((label) => {
+    const name = getIconFaceName(label);
+    // Padding keeps the icon clear of the edges, since the image fills the whole face.
+    const url = name ? gameIconToImageDataUrl(name, color, 96) : undefined;
+    return url ? `${url}#icon.png` : formatFaceText(label);
+  });
+};
+
+const getDieType = async (diceBox: DiceBox, die: PhysicalDieRequest) => {
   if (die.notation) return die.notation;
   if (!die.labels) return `d${die.faces}`;
 
@@ -196,6 +215,10 @@ const getDieType = (diceBox: DiceBox, die: PhysicalDieRequest) => {
   customDefinition.font = '"Trebuchet MS", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif';
   customDefinition.labels = [];
   customDefinition.setLabels(die.labels);
+  // Image labels are registered once they have all loaded.
+  if (die.labels.some((label) => IMAGE_LABEL_PATTERN.test(label))) {
+    for (let attempt = 0; attempt < 100 && customDefinition.labels.length === 0; attempt += 1) await wait(20);
+  }
   customDefinition.setValues(1, die.faces);
   diceBox.DiceFactory.constructor.dice[customType] = customDefinition;
   customDieTypes.set(signature, customType);
@@ -243,18 +266,23 @@ export default function DicePhysicsOverlay() {
         await new Promise((resolve) => window.requestAnimationFrame(resolve));
         if (cancelled) return;
 
-        await applyDiceTheme(diceBox, activeRoll.theme);
+        const colorSet = await applyDiceTheme(diceBox, activeRoll.theme);
         if (cancelled) return;
 
         const virtualDice = activeRoll.dice.map((die) => (die.notation ? null : getVirtualDie(die.faces)));
-        const physicalDice = activeRoll.dice.map((die, index): PhysicalDieRequest => {
+        const physicalDice = await Promise.all(activeRoll.dice.map(async (die, index): Promise<PhysicalDieRequest> => {
           const virtualDie = virtualDice[index];
-          if (!virtualDie) return die;
-          const labels = die.labels ?? Array.from({ length: die.faces }, (_, face) => String(face + 1));
-          return { faces: virtualDie.physicalFaces, labels: repeatLabels(labels, virtualDie.repeat) };
-        });
+          const labels = die.labels ? await resolveIconLabels(die.labels, colorSet.foreground) : undefined;
+          if (!virtualDie) return { ...die, labels };
+          const faceLabels = labels ?? Array.from({ length: die.faces }, (_, face) => String(face + 1));
+          return { faces: virtualDie.physicalFaces, labels: repeatLabels(faceLabels, virtualDie.repeat) };
+        }));
+        if (cancelled) return;
 
-        const notation = physicalDice.map((die) => `1${getDieType(diceBox, die)}`).join('+');
+        const dieTypes: string[] = [];
+        for (const die of physicalDice) dieTypes.push(await getDieType(diceBox, die));
+        if (cancelled) return;
+        const notation = dieTypes.map((type) => `1${type}`).join('+');
         const results = await diceBox.roll(notation);
         if (cancelled) return;
 
