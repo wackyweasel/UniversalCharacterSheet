@@ -24,7 +24,7 @@ export interface SpecContext {
   target?: string;
 }
 
-export type EventParamType = 'text' | 'formula' | 'amount' | 'select' | 'dice' | 'icon';
+export type EventParamType = 'text' | 'formula' | 'amount' | 'select' | 'dice' | 'icon' | 'gameIcon' | 'color';
 
 export interface EventParamSpec {
   key: string;

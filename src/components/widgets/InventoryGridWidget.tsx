@@ -11,7 +11,7 @@ import { InventoryEditor } from '../editors/InventoryEditor';
 import { InlineFormulaText } from '../InlineFormulaText';
 import { InlineDiceRichText } from '../InlineDiceRichText';
 import { InlineDiceText } from '../InlineDiceText';
-import { PencilIcon, PlusIcon, XIcon } from '../icons';
+import { MinusIcon, PencilIcon, PlusIcon, XIcon } from '../icons';
 import { Tooltip } from '../Tooltip';
 import InventoryItemDialog from './InventoryItemDialog';
 import { ItemArt, ShapeSliceArt } from './ItemArt';
@@ -139,10 +139,10 @@ function InventoryGridItem({
             } : { 'aria-hidden': true })}
           >
             <ShapeSliceArt item={item} cell={cell} width={width} height={height} fontSize={fontSize} />
-            {quantity !== undefined && quantity !== 1 && cell === lastCell && (
+            {quantity !== undefined && cell === lastCell && (
               <span
-                className="absolute bottom-0 right-0 z-10 rounded-tl bg-theme-ink px-[0.2em] font-body font-bold leading-none tabular-nums text-theme-paper"
-                style={{ fontSize: 'calc(var(--grid-cell) * 0.22)' }}
+                className="pointer-events-none absolute bottom-0 right-0 z-10 rounded-tl bg-theme-paper/70 px-[0.2em] font-body font-semibold leading-none tabular-nums text-theme-muted"
+                style={{ fontSize: 'calc(var(--grid-cell) * 0.2)' }}
               >
                 ×{quantity}
               </span>
@@ -160,6 +160,7 @@ function InventoryGridPopover({
   rect,
   canInteract,
   onEdit,
+  onQuantityChange,
   onPointerEnter,
   onPointerLeave,
 }: {
@@ -168,6 +169,7 @@ function InventoryGridPopover({
   rect: DOMRect;
   canInteract: boolean;
   onEdit: () => void;
+  onQuantityChange: (quantity: number) => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }) {
@@ -230,6 +232,29 @@ function InventoryGridPopover({
           </button>
         )}
       </div>
+      {canInteract && quantity !== undefined && (
+        <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+          <span className="text-theme-muted">Quantity</span>
+          <button
+            type="button"
+            onClick={() => onQuantityChange(Math.max(0, quantity - 1))}
+            disabled={quantity <= 0}
+            aria-label={`Decrease quantity of ${item.name}`}
+            className="widget-control flex h-6 w-6 items-center justify-center disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <MinusIcon className="h-3 w-3" />
+          </button>
+          <span className="min-w-[1.5rem] text-center font-bold tabular-nums">{quantity}</span>
+          <button
+            type="button"
+            onClick={() => onQuantityChange(quantity + 1)}
+            aria-label={`Increase quantity of ${item.name}`}
+            className="widget-control flex h-6 w-6 items-center justify-center"
+          >
+            <PlusIcon className="h-3 w-3" />
+          </button>
+        </div>
+      )}
       {visibleFields.length > 0 && (
         <dl className="mt-1.5 space-y-0.5 font-body">
           {visibleFields.map(({ field, index }) => (
@@ -507,6 +532,12 @@ function InventoryGridWidget({
           }}
           onPointerEnter={cancelHide}
           onPointerLeave={scheduleHide}
+          onQuantityChange={(quantity) => {
+            const updated = { ...inspectedItem, quantity };
+            saveInventoryItem({ sourceWidgetId: widget.id, targetWidgetId: widget.id, item: updated });
+            const description = describeInventoryItemChange(inspectedItem, updated);
+            if (description) addTimelineEvent(title, 'INVENTORY_GRID', description, '✏️');
+          }}
         />
       )}
 

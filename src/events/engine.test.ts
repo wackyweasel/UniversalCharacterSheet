@@ -347,8 +347,17 @@ describe('event engine', () => {
       const def = getEffectDef('inventory.add')!;
       expect(def.target!.options({ character: hero, widget: bag })).toContainEqual({ value: entry.id, label: 'Gear · Ring of Strength' });
       expect(getVisibleParams(def.params, {}, { character: hero, target: entry.id }).map((spec) => spec.key)).toEqual(['quantity']);
-      expect(getVisibleParams(def.params, {}, { character: hero }).map((spec) => spec.key)).toEqual(['name', 'quantity']);
-      expect(getVisibleParams(def.params, {}, { character: hero, target: 'custom' }).map((spec) => spec.key)).toEqual(['name', 'quantity']);
+      expect(getVisibleParams(def.params, {}, { character: hero }).map((spec) => spec.key)).toEqual(['name', 'quantity', 'icon']);
+      expect(getVisibleParams(def.params, {}, { character: hero, target: 'custom' }).map((spec) => spec.key)).toEqual(['name', 'quantity', 'icon']);
+      expect(getVisibleParams(def.params, { icon: 'sword' }, { character: hero }).map((spec) => spec.key)).toContain('iconColor');
+    });
+
+    it('gives a custom item the chosen icon and color', () => {
+      const custom = character([bag], [{
+        ...event,
+        effects: [{ id: 'add', kind: 'inventory.add', widgetId: bag.id, params: { name: 'Sword', icon: 'broadsword', iconColor: '#FF0000' } }],
+      }]);
+      expect(widgetData(run(custom).character, bag.id).inventoryItems![0]).toMatchObject({ name: 'Sword', icon: 'broadsword', iconColor: '#ff0000' });
     });
 
     it('ignores unused custom-name references when a Compendium entry is selected', () => {

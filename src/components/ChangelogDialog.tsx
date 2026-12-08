@@ -37,6 +37,13 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.22.3',
+    changes: [
+      'Mausritter inventory: hover an item to raise or lower its quantity with − / + buttons, and the quantity now always shows as a small badge on the item.',
+      'You can now choose an icon and icon color for an item directly when adding it to a Mausritter inventory.',
+    ],
+  },
+  {
     version: '1.22.2',
     changes: [
       'Notes: new default font size setting. A size picked in the toolbar with nothing selected now applies to everything you type afterwards.',

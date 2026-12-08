@@ -2,6 +2,7 @@ import type { InventoryFieldValue, InventoryItem, InventoryItemField, Widget, Wi
 import { createInventoryItem, fromCodexItem, getInventoryItemQuantity, isInventoryWidgetType, toCodexItem } from '../../utils/inventory';
 import { getFirstFreeSlot } from '../../utils/inventorySlots';
 import { getGridSize, placeItemInGrid } from '../../utils/inventoryGrid';
+import { isGameIconName, withIconColor } from '../../utils/gameIcons';
 import { copyCompendiumItemToWidgetData, getCompendiumSections } from '../../utils/compendium';
 import { getActiveNoteContent, getNoteContentUpdate } from '../../utils/noteTabs';
 import {
@@ -223,6 +224,8 @@ export const inventoryAddEffect: EffectDef = {
   params: [
     { key: 'name', label: 'Item name', type: 'text', default: '', placeholder: 'Healing potion', help: 'Use {formulas} to insert values.', visible: (_params, ctx) => isCustomItem(ctx.target) },
     { key: 'quantity', label: 'Quantity', type: 'amount', default: '1', placeholder: '1 or 1d4' },
+    { key: 'icon', label: 'Icon (optional)', type: 'gameIcon', default: '', visible: (_params, ctx) => isCustomItem(ctx.target) },
+    { key: 'iconColor', label: 'Icon color', type: 'color', default: '', visible: (params, ctx) => isCustomItem(ctx.target) && Boolean(params.icon) },
   ],
   apply: (ctx) => {
     if (!ctx.widget || !isInventoryWidgetType(ctx.widget.type)) return null;
@@ -261,6 +264,8 @@ export const inventoryAddEffect: EffectDef = {
     }
     let created = createInventoryItem(name, ctx.widget.data.inventoryDefaultFields ?? []);
     if (quantity !== 1) created.quantity = quantity;
+    const icon = ctx.text('icon').trim();
+    if (isGameIconName(icon)) created = withIconColor({ ...created, icon }, ctx.text('iconColor').trim());
     if (isCodex) created = toCodexItem(created);
     if (ctx.widget.type === 'INVENTORY_SLOTS') {
       const slot = getFirstFreeSlot(ctx.widget.data.inventorySlots ?? [], items);

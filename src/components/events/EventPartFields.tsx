@@ -15,6 +15,7 @@ import {
 } from '../../events/types';
 import { getWidgetTitle } from '../../utils/characterVariables';
 import { IconPickerField } from './IconPickerField';
+import { ColorParamField, GameIconParamField } from './ItemArtParamFields';
 
 /** A field that data chips can add an `@event_…` reference to. */
 export interface DataTarget {
@@ -160,6 +161,12 @@ function ParamField({ spec, ctx, value, onChange, onDataTarget }: {
   }
   if (spec.type === 'icon') {
     return <IconPickerField label={spec.label} help={spec.help} value={value} onChange={onChange} />;
+  }
+  if (spec.type === 'gameIcon') {
+    return <GameIconParamField label={spec.label} help={spec.help} value={value} onChange={onChange} />;
+  }
+  if (spec.type === 'color') {
+    return <ColorParamField label={spec.label} help={spec.help} value={value} onChange={onChange} />;
   }
   const mono = spec.type !== 'text';
   const inputProps = {
