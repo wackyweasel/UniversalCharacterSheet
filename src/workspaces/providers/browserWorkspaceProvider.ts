@@ -69,18 +69,6 @@ export function resetBrowserWorkspaceStorage(storage: Pick<Storage, 'removeItem'
 }
 
 export function createBrowserWorkspaceProvider(storage: StorageLike = localStorage): WorkspaceProvider {
-  const written = new Map<string, { sources: unknown[]; serialized: string }>();
-
-  // localStorage writes are synchronous disk I/O, so skip keys whose content is unchanged.
-  // `sources` lets us skip serializing too while the same in-memory data is still what is stored.
-  const writeIfChanged = (key: string, sources: unknown[], serialize: () => string) => {
-    const known = written.get(key);
-    if (known && known.sources.every((source, index) => source === sources[index]) && storage.getItem(key) === known.serialized) return;
-    const serialized = serialize();
-    if (storage.getItem(key) !== serialized) storage.setItem(key, serialized);
-    written.set(key, { sources, serialized });
-  };
-
   return {
     async load(workspace) {
       const characterData = parseStoredValue<BrowserCharacterData>(storage, CHARACTER_STORAGE_KEY);
@@ -109,24 +97,22 @@ export function createBrowserWorkspaceProvider(storage: StorageLike = localStora
     },
 
     async save(_workspace, document) {
-      writeIfChanged(CHARACTER_STORAGE_KEY, [document.characters, document.activeCharacterId, document.mode], () => JSON.stringify({
+      storage.setItem(CHARACTER_STORAGE_KEY, JSON.stringify({
         characters: document.characters,
         activeCharacterId: document.activeCharacterId,
         mode: document.activeCharacterId ? document.mode : 'play',
       }));
 
-      writeIfChanged(TIMELINE_STORAGE_KEY, [document.eventsByCharacter], () => {
-        const currentTimeline = parseStoredValue<BrowserTimelineData>(storage, TIMELINE_STORAGE_KEY);
-        return JSON.stringify({
-          eventsByCharacter: document.eventsByCharacter,
-          orderNewestFirst: currentTimeline?.orderNewestFirst ?? false,
-          showFormulas: currentTimeline?.showFormulas ?? true,
-          showEvents: currentTimeline?.showEvents,
-          showToasts: currentTimeline?.showToasts,
-        });
-      });
+      const currentTimeline = parseStoredValue<BrowserTimelineData>(storage, TIMELINE_STORAGE_KEY);
+      storage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
+        eventsByCharacter: document.eventsByCharacter,
+        orderNewestFirst: currentTimeline?.orderNewestFirst ?? false,
+        showFormulas: currentTimeline?.showFormulas ?? true,
+        showEvents: currentTimeline?.showEvents,
+        showToasts: currentTimeline?.showToasts,
+      }));
 
-      writeIfChanged(LIBRARIES_STORAGE_KEY, [document.customThemes, document.templates, document.userPresets], () => JSON.stringify({
+      storage.setItem(LIBRARIES_STORAGE_KEY, JSON.stringify({
         customThemes: document.customThemes ?? [],
         templates: document.templates ?? [],
         userPresets: document.userPresets ?? [],

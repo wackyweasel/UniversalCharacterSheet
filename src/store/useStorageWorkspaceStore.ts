@@ -215,33 +215,12 @@ function captureWorkspaceDocument(workspace: StorageWorkspace): WorkspaceDocumen
   });
 }
 
-// The app re-creates objects with identical content (e.g. right after load), so a changed reference
-// only counts as a change when its serialized content differs. Unchanged references stay cheap.
-function haveSameItems<T>(a: T[], b: T[]): boolean {
-  return a.length === b.length
-    && a.every((item, index) => item === b[index] || JSON.stringify(item) === JSON.stringify(b[index]));
-}
-
-// Ignores revision/updatedAt, which change on every capture.
-function hasSamePersistedContent(a: WorkspaceDocument, b: WorkspaceDocument): boolean {
-  return a.name === b.name
-    && a.activeCharacterId === b.activeCharacterId
-    && a.mode === b.mode
-    && a.eventsByCharacter === b.eventsByCharacter
-    && haveSameItems(a.characters, b.characters)
-    && haveSameItems(a.customThemes ?? [], b.customThemes ?? [])
-    && haveSameItems(a.templates ?? [], b.templates ?? [])
-    && haveSameItems(a.userPresets ?? [], b.userPresets ?? []);
-}
-
 async function persistActiveWorkspace(): Promise<void> {
   const state = useStorageWorkspaceStore.getState();
   const workspace = state.workspaces.find((candidate) => candidate.id === state.activeWorkspaceId);
   if (!workspace || suppressPersistence) return;
 
   const document = captureWorkspaceDocument(workspace);
-  // Nothing to upload when the edit only touched state we don't persist (e.g. a transient character).
-  if (state.syncStatus === 'synced' && currentDocument && hasSamePersistedContent(currentDocument, document)) return;
   if (workspace.provider !== 'browser' && state.syncStatus === 'reconnect') {
     try {
       await requireRegistry().setCache({
@@ -282,7 +261,7 @@ async function persistActiveWorkspace(): Promise<void> {
         cacheWarning = 'Workspace saved externally, but its local offline cache could not be updated.';
       }
     } else {
-      void import('./useStorageWarningStore').then((module) => module.useStorageWarningStore.getState().scheduleRefresh());
+      void import('./useStorageWarningStore').then((module) => module.useStorageWarningStore.getState().refresh());
     }
     useStorageWorkspaceStore.setState({ syncStatus: 'synced', error: cacheWarning });
 
@@ -316,32 +295,13 @@ function useTelemetryStoreSafely(character: Character): void {
   void import('./useTelemetryStore').then((module) => module.useTelemetryStore.getState().sendTelemetry(character));
 }
 
-// Drive uploads the whole workspace over the network, so let edits settle longer before sending.
-const DRIVE_SAVE_DELAY_MS = 2000;
-const DEFAULT_SAVE_DELAY_MS = 150;
-
-function getSaveDelay(): number {
-  const { workspaces, activeWorkspaceId } = useStorageWorkspaceStore.getState();
-  return workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.provider === 'google-drive'
-    ? DRIVE_SAVE_DELAY_MS
-    : DEFAULT_SAVE_DELAY_MS;
-}
-
 function scheduleSave(): void {
   if (suppressPersistence) return;
   if (saveTimeout !== null) window.clearTimeout(saveTimeout);
   saveTimeout = window.setTimeout(() => {
     saveTimeout = null;
     enqueueSave();
-  }, getSaveDelay());
-}
-
-// Saves a debounced edit right away, e.g. when the page is being hidden or closed.
-function flushScheduledSave(): void {
-  if (saveTimeout === null) return;
-  window.clearTimeout(saveTimeout);
-  saveTimeout = null;
-  void enqueueSave();
+  }, 150);
 }
 
 function enqueueSave(): Promise<void> {
@@ -365,10 +325,6 @@ function enqueueSave(): Promise<void> {
 function startSubscriptions(): void {
   if (subscriptionsStarted) return;
   subscriptionsStarted = true;
-  window.addEventListener?.('pagehide', flushScheduledSave);
-  globalThis.document?.addEventListener?.('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushScheduledSave();
-  });
   useStore.subscribe((state, previousState) => {
     if (
       state.characters !== previousState.characters ||
