@@ -288,7 +288,13 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 // Timeline display preferences are global. Character events are persisted by the active workspace provider.
 {
   let saveTimeout: number | null = null;
-  useTimelineStore.subscribe((state) => {
+  useTimelineStore.subscribe((state, previousState) => {
+    if (
+      state.orderNewestFirst === previousState.orderNewestFirst
+      && state.showFormulas === previousState.showFormulas
+      && state.showEvents === previousState.showEvents
+      && state.showToasts === previousState.showToasts
+    ) return;
     if (saveTimeout) window.clearTimeout(saveTimeout);
     saveTimeout = window.setTimeout(() => {
       try {

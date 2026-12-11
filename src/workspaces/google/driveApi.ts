@@ -135,7 +135,7 @@ export async function createDriveWorkspaceFile(options: {
   fetchImpl?: typeof fetch;
 }): Promise<DriveFileMetadata> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const serializedDocument = JSON.stringify(options.document, null, 2);
+  const serializedDocument = JSON.stringify(options.document);
   const metadata = {
     name: options.name.toLowerCase().endsWith('.json') ? options.name : `${options.name}.json`,
     mimeType: DRIVE_WORKSPACE_MIME_TYPE,
@@ -172,7 +172,7 @@ export async function updateDriveWorkspaceFile(options: {
   fetchImpl?: typeof fetch;
 }): Promise<DriveFileMetadata> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const serializedDocument = JSON.stringify(options.document, null, 2);
+  const serializedDocument = JSON.stringify(options.document);
   const encodedFileId = encodeURIComponent(options.fileId);
 
   if (new Blob([serializedDocument]).size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Character } from '../../types';
 import { createWorkspaceDocument } from '../workspaceDocument';
 import {
@@ -82,6 +82,38 @@ describe('browser workspace provider', () => {
       templates: [],
       userPresets: [],
     });
+  });
+
+  it('only writes the keys whose content changed', async () => {
+    const storage = createMemoryStorage();
+    const setItem = vi.spyOn(storage, 'setItem');
+    const workspace = createBrowserWorkspace();
+    const provider = createBrowserWorkspaceProvider(storage);
+    const document = createWorkspaceDocument({ workspaceId: workspace.id, name: workspace.name, characters: [character] });
+
+    await provider.save(workspace, document, null);
+    expect(setItem).toHaveBeenCalledTimes(3);
+
+    await provider.save(workspace, { ...document, characters: [...document.characters], revision: 2 }, null);
+    expect(setItem).toHaveBeenCalledTimes(3);
+
+    await provider.save(workspace, { ...document, characters: [{ ...character, name: 'Grace' }] }, null);
+    expect(setItem).toHaveBeenCalledTimes(4);
+    expect(setItem).toHaveBeenLastCalledWith('ucs:store', expect.stringContaining('Grace'));
+  });
+
+  it('rewrites a key that was removed behind its back', async () => {
+    const storage = createMemoryStorage();
+    const workspace = createBrowserWorkspace();
+    const provider = createBrowserWorkspaceProvider(storage);
+    const document = createWorkspaceDocument({ workspaceId: workspace.id, name: workspace.name, characters: [character] });
+
+    await provider.save(workspace, document, null);
+    resetBrowserWorkspaceStorage(storage);
+    await provider.save(workspace, document, null);
+
+    expect(JSON.parse(storage.values.get('ucs:store')!)).toMatchObject({ characters: [character] });
+    expect(storage.values.has('ucs:timeline')).toBe(true);
   });
 
   it('resets only Browser workspace data', () => {

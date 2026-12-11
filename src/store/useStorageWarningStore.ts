@@ -16,11 +16,16 @@ interface StorageWarningState {
 
   /** Re-check storage usage (call after saves or on a timer) */
   refresh: () => void;
+  /** Throttled refresh for frequent callers; measuring walks all of localStorage */
+  scheduleRefresh: () => void;
   dismiss: () => void;
   /** Called by stores when a QuotaExceededError is caught */
   reportSaveFailure: () => void;
   clearSaveFailure: () => void;
 }
+
+const REFRESH_THROTTLE_MS = 5_000;
+let refreshTimeout: ReturnType<typeof setTimeout> | null = null;
 
 export const useStorageWarningStore = create<StorageWarningState>((set) => {
   const initial = getStorageStatus();
@@ -40,6 +45,14 @@ export const useStorageWarningStore = create<StorageWarningState>((set) => {
           prev.dismissed && severity === prev.severity ? true : false;
         return { status, severity, dismissed };
       });
+    },
+
+    scheduleRefresh: () => {
+      if (refreshTimeout !== null) return;
+      refreshTimeout = setTimeout(() => {
+        refreshTimeout = null;
+        useStorageWarningStore.getState().refresh();
+      }, REFRESH_THROTTLE_MS);
     },
 
     dismiss: () => set({ dismissed: true }),

@@ -439,6 +439,68 @@ describe('storage workspace coordinator', () => {
     expect(useStorageWorkspaceStore.getState().syncStatus).toBe('synced');
   });
 
+  it('does not save again when an edit leaves the persisted content unchanged', async () => {
+    installBrowserGlobals();
+    harness.activeWorkspaceId = directoryWorkspace.id;
+    const initialDocument = createWorkspaceDocument({
+      workspaceId: directoryWorkspace.id,
+      name: directoryWorkspace.name,
+      characters: [character],
+    });
+    harness.directoryLoad.mockResolvedValue({ document: initialDocument, fingerprint: 'remote-1' });
+    harness.directorySave.mockResolvedValue({ fingerprint: 'remote-2' });
+    const { useStorageWorkspaceStore, useStore } = await loadStores();
+    await useStorageWorkspaceStore.getState().initialize();
+
+    useStore.getState().updateCharacterName(character.id, 'Persisted edit');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(harness.directorySave).toHaveBeenCalledTimes(1);
+
+    // Same characters in a new array, and a re-created character object with identical content.
+    useStore.setState({ characters: useStore.getState().characters.map((entry) => ({ ...entry })) });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(harness.directorySave).toHaveBeenCalledTimes(1);
+
+    useStore.getState().updateCharacterName(character.id, 'Another edit');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(harness.directorySave).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits longer before uploading to Google Drive but saves immediately when the page hides', async () => {
+    installBrowserGlobals();
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+      matchMedia: () => ({ matches: false }),
+      addEventListener: (type: string, listener: () => void) => { listeners[type] = listener; },
+    });
+    harness.workspaces = [browserWorkspace, driveWorkspace];
+    harness.activeWorkspaceId = driveWorkspace.id;
+    harness.driveAccessToken = 'token';
+    const initialDocument = createWorkspaceDocument({
+      workspaceId: driveWorkspace.id,
+      name: driveWorkspace.name,
+      characters: [character],
+    });
+    harness.driveLoad.mockResolvedValue({ document: initialDocument, fingerprint: 'remote-1' });
+    harness.driveSave.mockResolvedValue({ fingerprint: 'remote-2' });
+    const { useStorageWorkspaceStore, useStore } = await loadStores();
+    await useStorageWorkspaceStore.getState().initialize();
+
+    useStore.getState().updateCharacterName(character.id, 'First edit');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(harness.driveSave).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(harness.driveSave).toHaveBeenCalledTimes(1);
+
+    useStore.getState().updateCharacterName(character.id, 'Last edit');
+    listeners.pagehide();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.driveSave).toHaveBeenCalledTimes(2);
+    expect(harness.driveSave.mock.calls[1][1].characters[0].name).toBe('Last edit');
+  });
+
   it('keeps the switching guard active until the target workspace finishes loading', async () => {
     installBrowserGlobals();
     const targetDocument = createWorkspaceDocument({
