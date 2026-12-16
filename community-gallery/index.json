@@ -559,6 +559,29 @@
       "description": "A simple sheet for the tamer, aka the human",
       "file": "presets/digimon_tamer_spanish.json",
       "gameSystem": "Digimon Digital Adventures 2.0"
+    },
+    {
+      "id": "71",
+      "name": "JJK RPG Preset",
+      "author": "@Kyuron",
+      "description": "\"a fully automatic sheet made for JJK TTRPG \nhttps://discord.gg/akRNbNghY9 discord link\"",
+      "file": "presets/jjk_rpg_preset.json",
+      "gameSystem": "Will Of The Cursed"
+    },
+    {
+      "id": "72",
+      "name": "Infinite Incarnation",
+      "author": "@Nine Tales Atelier",
+      "description": "The full sheet for Infinite Incarnation",
+      "file": "presets/infinite_incarnation.json",
+      "gameSystem": "Infinite Incarnation"
+    },
+    {
+      "id": "73",
+      "name": "Pokemon Trainer",
+      "author": "@Lucelle",
+      "file": "presets/pokemon_trainer.json",
+      "gameSystem": "My Pokemon TTRPG"
     }
   ],
   "themes": [
