@@ -7,6 +7,7 @@ import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { FontSize, TextStyle } from '@tiptap/extension-text-style';
 import Color from '@tiptap/extension-color';
+import { SafeSplitBlock } from '../../utils/safeSplitBlock';
 import {
   BoldIcon,
   ClearFormattingIcon,
@@ -86,7 +87,7 @@ export default function TextWidget({ widget, height, sheetScale = 1, showFieldCo
 
   const initialContent = richText ?? plainTextToHtml(text);
   const editor = useEditor({
-    extensions: [StarterKit, TextStyle, FontSize, Color],
+    extensions: [StarterKit, TextStyle, FontSize, Color, SafeSplitBlock],
     content: initialContent,
     editable: showEditor,
     editorProps: {

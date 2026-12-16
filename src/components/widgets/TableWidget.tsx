@@ -13,7 +13,7 @@ import { CheckIcon, GripVerticalIcon, PencilIcon, PlusIcon, ResetIcon, TrashIcon
 import { useTouchCameraPinchCancellation } from '../../hooks/useTouchCamera';
 import { commonTableFormat, formatTableCells, getTableCellOwner, isCoveredTableCell, logicalTableCells,
   mergeTableCells, mixedTableFormatFields, selectedTableRectangle, tableCellKey, tableMergeBlockedReason, tableRangeSelection,
-  transformTableAxis, unmergeTableCells, validateTableMerges, type TableCoordinate } from '../../utils/tableCells';
+  transformTableAxis, unmergeTableCells, validateTableMerges, withTableAxisSetting, type TableCoordinate } from '../../utils/tableCells';
 import { placeTableToolbar } from '../../utils/tableToolbar';
 
 interface Props {
@@ -828,14 +828,12 @@ export default function TableWidget({ widget, height, sheetScale = 1, mode }: Pr
   };
 
   const updateColumnSettings = (colIdx: number, update: Partial<TableColumnSettings>) => {
-    const newColumnSettings = [...tableColumnSettings];
-    const nextSetting = { ...(newColumnSettings[colIdx] || {}), ...update };
+    const nextSetting = { ...(tableColumnSettings[colIdx] || {}), ...update };
     if (!nextSetting.format || Object.keys(nextSetting.format).length === 0) delete nextSetting.format;
     if (!nextSetting.label) delete nextSetting.label;
     if (!nextSetting.formula) delete nextSetting.formula;
     if (!Number.isFinite(nextSetting.width) || !nextSetting.width || nextSetting.width < 1) delete nextSetting.width;
-    newColumnSettings[colIdx] = nextSetting;
-    return newColumnSettings;
+    return withTableAxisSetting(tableColumnSettings, colIdx, nextSetting);
   };
 
   const handleColumnLabelChange = (colIdx: number, label: string | undefined) => {
@@ -849,13 +847,11 @@ export default function TableWidget({ widget, height, sheetScale = 1, mode }: Pr
   };
 
   const updateRowSettings = (rowIdx: number, update: Partial<TableRowSettings>) => {
-    const newRowSettings = [...tableRowSettings];
-    const nextSetting = { ...getRowSetting(newRowSettings, rowIdx), ...update };
+    const nextSetting = { ...getRowSetting(tableRowSettings, rowIdx), ...update };
     if (!nextSetting.format || Object.keys(nextSetting.format).length === 0) delete nextSetting.format;
     if (!nextSetting.label) delete nextSetting.label;
     if (!nextSetting.formula) delete nextSetting.formula;
-    newRowSettings[rowIdx] = nextSetting;
-    return newRowSettings;
+    return withTableAxisSetting(tableRowSettings, rowIdx, nextSetting);
   };
 
   const handleRowLabelChange = (rowIdx: number, label: string | undefined) => {

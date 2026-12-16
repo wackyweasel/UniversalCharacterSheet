@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, type RefObject } from 'react';
+import { clampWheelPan, getWheelPanLimits, type VerticalContentBounds } from '../utils/canvasCamera';
 
 const VIEW_LOCK_STORAGE_KEY = 'ucs:viewLocked';
 const LOCKED_VIEW_STORAGE_KEY = 'ucs:lockedView';
@@ -102,6 +103,7 @@ interface UsePanZoomOptions {
   onBackgroundClick?: (target?: Element | null) => void;
   /** Camera-transformed element; gestures write its transform directly and commit React state once at the end. */
   contentRef?: RefObject<HTMLElement>;
+  getWheelPanBounds?: () => VerticalContentBounds | null;
 }
 
 const INTERACTIVE_CANVAS_SELECTOR = [
@@ -171,7 +173,7 @@ function isScrollableCanvasTarget(target: EventTarget | null, canvas: Element): 
   return false;
 }
 
-export function usePanZoom({ minScale = 0.1, maxScale = 5, editingWidgetId, characterId, sheetId, onBackgroundClick, contentRef }: UsePanZoomOptions) {
+export function usePanZoom({ minScale = 0.1, maxScale = 5, editingWidgetId, characterId, sheetId, onBackgroundClick, contentRef, getWheelPanBounds }: UsePanZoomOptions) {
   const initial = useRef(readInitialCamera(characterId, sheetId)).current;
   const [pan, setPan] = useState(initial.pan);
   const [scale, setScale] = useState(initial.scale);
@@ -404,7 +406,8 @@ export function usePanZoom({ minScale = 0.1, maxScale = 5, editingWidgetId, char
     const currentPan = panRef.current;
     const currentScale = scaleRef.current;
     if (wheelPanEnabled) {
-      previewCamera({ x: currentPan.x, y: currentPan.y - e.deltaY }, currentScale);
+      const limits = getWheelPanLimits(getWheelPanBounds?.() ?? null, e.currentTarget.clientHeight, currentScale);
+      previewCamera({ x: currentPan.x, y: clampWheelPan(currentPan.y, -e.deltaY, limits) }, currentScale);
     } else {
       // Zoom with scroll wheel relative to mouse cursor
       const zoomSensitivity = e.ctrlKey || e.metaKey ? 0.015 : 0.001;
@@ -424,7 +427,7 @@ export function usePanZoom({ minScale = 0.1, maxScale = 5, editingWidgetId, char
       wheelCommitTimerRef.current = null;
       commitCamera();
     }, WHEEL_COMMIT_DELAY_MS);
-  }, [editingWidgetId, minScale, maxScale, wheelPanEnabled, previewCamera, cancelWheelCommit, commitCamera]);
+  }, [editingWidgetId, minScale, maxScale, wheelPanEnabled, getWheelPanBounds, previewCamera, cancelWheelCommit, commitCamera]);
 
   const zoomIn = useCallback(() => {
     setScale(s => Math.min(maxScale, s * 1.3));

@@ -333,7 +333,24 @@ export default function PoolWidget({ widget, width, height, mode, showFieldContr
       pipRows.forEach((row) => {
         const pip = row.firstElementChild as HTMLElement | null;
         if (!pip || pip.offsetWidth === 0) return;
-        em = Math.max(em, pip.offsetWidth / parseFloat(getComputedStyle(pip).fontSize));
+        // A fixed font size prevents rounded widths from making the size oscillate.
+        const sample = pip.cloneNode(true) as HTMLElement;
+        Object.assign(sample.style, {
+          position: 'absolute',
+          left: '0',
+          top: '0',
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          fontSize: '32px',
+          height: '48px',
+          transition: 'none',
+          transform: 'none',
+        });
+        sample.setAttribute('aria-hidden', 'true');
+        row.appendChild(sample);
+        const sampleWidth = sample.offsetWidth;
+        sample.remove();
+        em = Math.max(em, sampleWidth / 32);
       });
       if (em === 0) return;
       const area = pipRows[0].offsetWidth;
@@ -383,7 +400,7 @@ export default function PoolWidget({ widget, width, height, mode, showFieldContr
       <div
         ref={itemsRef}
         className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1"
-        style={{ maxHeight: `${availableHeight}px` }}
+        style={{ maxHeight: `${availableHeight}px`, scrollbarGutter: dynamicLayout ? 'stable' : undefined }}
         onWheel={(e) => {
           const el = e.currentTarget;
           if (el.scrollHeight > el.clientHeight) e.stopPropagation();

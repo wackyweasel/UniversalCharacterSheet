@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { EditorProps } from './types';
 import { TableRow, WidgetData } from '../../types';
 import { usePointerReorder } from '../../hooks';
-import { getTableCellOwner, tableCellObject, tableCellValue, transformTableAxis, validateTableMerges } from '../../utils/tableCells';
+import { getTableCellOwner, tableCellObject, tableCellValue, transformTableAxis, validateTableMerges, withTableAxisSetting } from '../../utils/tableCells';
 import { Tooltip } from '../Tooltip';
 import { GripVerticalIcon, TrashIcon, XIcon } from '../icons';
 import { CollapsibleSection } from './CollapsibleSection';
@@ -181,7 +181,7 @@ export function TableEditor({ widget, updateData }: EditorProps) {
       ...row,
       cells: [...row.cells, '']
     }));
-    updateData({ columns: [...columns, 'New'], rows: newRows, tableColumnSettings: [...tableColumnSettings, {}] });
+    updateData({ columns: [...columns, 'New'], rows: newRows, tableColumnSettings: withTableAxisSetting(tableColumnSettings, columns.length, {}) });
   };
 
   const applyAxisChange = (axis: LabelScope, order: number[], confirmed = false) => {
@@ -215,19 +215,15 @@ export function TableEditor({ widget, updateData }: EditorProps) {
 
   const updateLabel = (scope: LabelScope, index: number, labelValue: string | undefined) => {
     if (scope === 'column') {
-      const nextSettings = [...tableColumnSettings];
-      const nextSetting = { ...(nextSettings[index] || {}) };
+      const nextSetting = { ...(tableColumnSettings[index] || {}) };
       if (labelValue) nextSetting.label = labelValue;
       else delete nextSetting.label;
-      nextSettings[index] = nextSetting;
-      updateData({ tableColumnSettings: nextSettings });
+      updateData({ tableColumnSettings: withTableAxisSetting(tableColumnSettings, index, nextSetting) });
     } else {
-      const nextSettings = [...tableRowSettings];
-      const nextSetting = { ...(nextSettings[index] || {}) };
+      const nextSetting = { ...(tableRowSettings[index] || {}) };
       if (labelValue) nextSetting.label = labelValue;
       else delete nextSetting.label;
-      nextSettings[index] = nextSetting;
-      updateData({ tableRowSettings: nextSettings });
+      updateData({ tableRowSettings: withTableAxisSetting(tableRowSettings, index, nextSetting) });
     }
     setEditingLabel(null);
     setLabelDraft('');
@@ -297,7 +293,7 @@ export function TableEditor({ widget, updateData }: EditorProps) {
   const addRow = () => {
     getRowId(rows.length);
     const newRow = { cells: columns.map(() => '') };
-    updateData({ rows: [...rows, newRow], tableRowSettings: [...tableRowSettings, {}] });
+    updateData({ rows: [...rows, newRow], tableRowSettings: withTableAxisSetting(tableRowSettings, rows.length, {}) });
   };
 
   const removeRow = (index: number) => {

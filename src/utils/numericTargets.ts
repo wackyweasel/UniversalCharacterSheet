@@ -44,7 +44,7 @@ export function numericTargetKey(ref: NumericTargetReference): string {
 // Unsaved legacy entries get a fingerprint, never a durable positional reference.
 export function entryIdentity(value: unknown, index: number): string {
   if (record(value) && typeof value.id === 'string' && value.id) return value.id;
-  const text = JSON.stringify(value);
+  const text = value === undefined ? 'undefined' : JSON.stringify(value);
   let hash = 2166136261;
   for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return `~${index}:${hash >>> 0}`;

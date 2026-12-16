@@ -37,6 +37,16 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.23.1',
+    changes: [
+      'Rich text: fixed an error when pressing Enter with text selected across paragraphs.',
+      'Tables: fixed a character crash when opening Formulas after formatting rows or columns.',
+      'Resource pools: fixed a character crash caused by automatic symbol sizing.',
+      'Number fields: fixed a possible crash when changing min/max settings with browser translation enabled.',
+      'Canvas: bounded mouse-wheel panning and added edge scrolling while dragging widgets.',
+    ],
+  },
+  {
     version: '1.23.0',
     changes: [
       'Events: the icon picker for an "Add an item" effect now opens in front of the event editor instead of behind it.',

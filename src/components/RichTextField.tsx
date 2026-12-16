@@ -3,6 +3,7 @@ import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyle } from '@tiptap/extension-text-style';
 import Color from '@tiptap/extension-color';
+import { SafeSplitBlock } from '../utils/safeSplitBlock';
 import {
   BoldIcon,
   ClearFormattingIcon,
@@ -56,7 +57,7 @@ function ToolbarButton({ label, active = false, disabled = false, onClick, child
 /** Notes-style rich text editor (everything except font size) with an always-visible toolbar. */
 export function RichTextField({ value, onChange, ariaLabel, placeholder = 'Enter text here...' }: RichTextFieldProps) {
   const editor = useEditor({
-    extensions: [StarterKit, TextStyle, Color],
+    extensions: [StarterKit, TextStyle, Color, SafeSplitBlock],
     content: value,
     editorProps: {
       attributes: {

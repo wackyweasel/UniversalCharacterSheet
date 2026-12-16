@@ -577,6 +577,21 @@ export default function Sheet() {
   const containerRef = useRef<HTMLDivElement>(null);
   const printAreaRef = useRef<HTMLDivElement>(null);
 
+  const getWheelPanBounds = useCallback(() => {
+    if (activeSheetWidgets.length === 0) return null;
+    const heights = new Map<string, number>();
+    printAreaRef.current?.querySelectorAll<HTMLElement>(':scope > .canvas-widget[data-widget-id]').forEach((element) => {
+      if (element.dataset.widgetId && element.offsetHeight) heights.set(element.dataset.widgetId, element.offsetHeight);
+    });
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const widget of activeSheetWidgets) {
+      top = Math.min(top, widget.y);
+      bottom = Math.max(bottom, widget.y + (heights.get(widget.id) || widget.h || 120));
+    }
+    return { top, bottom };
+  }, [activeSheetWidgets]);
+
   useEffect(() => {
     if (mode === 'vertical') return;
 
@@ -651,7 +666,17 @@ export default function Sheet() {
     sheetId: activeSheetId,
     onBackgroundClick: handleBackgroundInteraction,
     contentRef: printAreaRef,
+    getWheelPanBounds,
   });
+
+  const dragCamera = useMemo(() => ({
+    enabled: wheelPanEnabled && !viewLocked,
+    viewportRef: containerRef,
+    panRef,
+    scaleRef,
+    previewCamera,
+    commitCamera,
+  }), [wheelPanEnabled, viewLocked, panRef, scaleRef, previewCamera, commitCamera]);
 
   useLiveCursors({
     enabled: mode !== 'vertical' && mode !== 'print',
@@ -2012,6 +2037,7 @@ export default function Sheet() {
               key={widget.id} 
               widget={widget} 
               scale={scale}
+              dragCamera={dragCamera}
               isSearchTarget={searchReveal?.widgetId === widget.id}
             />
           ))}

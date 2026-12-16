@@ -5,7 +5,7 @@ import {
   isCoveredTableCell, logicalTableCells, mergeCoordinates, mergeTableCells,
   selectedTableFootprint, selectedTableRectangle, tableCellObject, tableCellValue,
   tableMergeBlockedReason, tableRangeSelection, transformTableAxis, unmergeTableCells,
-  validateTableMerges,
+  validateTableMerges, withTableAxisSetting,
 } from './tableCells';
 
 const at = (row: number, col: number) => ({ row, col });
@@ -65,6 +65,17 @@ describe('table selection geometry', () => {
 });
 
 describe('table formatting', () => {
+  it('fills missing axis settings when editing or adding a later row or column', () => {
+    const sparse = [];
+    sparse[2] = { label: 'third' };
+    const updated = withTableAxisSetting(sparse, 1, { format: { bold: true } });
+    expect(updated).toEqual([{}, { format: { bold: true } }, { label: 'third' }]);
+    expect(withTableAxisSetting(updated, 4, {})).toEqual([
+      {}, { format: { bold: true } }, { label: 'third' }, {}, {},
+    ]);
+    expect(0 in sparse).toBe(false);
+  });
+
   it('normalizes legacy and missing cells without dropping explicit properties', () => {
     expect(tableCellValue(undefined)).toBe('');
     expect(tableCellObject(undefined)).toEqual({ value: '' });

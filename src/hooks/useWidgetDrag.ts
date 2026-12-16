@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import type React from 'react';
 import type { Widget } from '../types';
 import { useStore, type WidgetSelectionSource } from '../store/useStore';
 import { finishWidgetDrag, startWidgetDrag } from '../components/widgetDragRegistry';
 import { snapWidgetMove, type SnapRect } from '../utils/widgetSnap';
+import { getDragScrollVelocity } from '../utils/canvasCamera';
 import { useTouchCameraPinchCancellation } from './useTouchCamera';
 
 const POINTER_DRAG_THRESHOLD = 3;
@@ -55,6 +56,8 @@ interface MoveSession {
   moving: SnapRect[];
   others: SnapRect[];
   delta: { x: number; y: number };
+  startPanY: number;
+  cameraScrolled: boolean;
 }
 
 function createMoveSession(widgetId: string): MoveSession | null {
@@ -87,6 +90,8 @@ function createMoveSession(widgetId: string): MoveSession | null {
     moving: [],
     others: [],
     delta: { x: 0, y: 0 },
+    startPanY: 0,
+    cameraScrolled: false,
   };
   for (const candidate of widgets) {
     if (!movingIds.has(candidate.id)) {
@@ -110,26 +115,45 @@ function writeTransforms(session: MoveSession) {
   }
 }
 
+export interface WidgetDragCamera {
+  enabled: boolean;
+  viewportRef: RefObject<HTMLElement>;
+  panRef: MutableRefObject<{ x: number; y: number }>;
+  scaleRef: MutableRefObject<number>;
+  previewCamera: (pan: { x: number; y: number }, scale: number) => void;
+  commitCamera: () => void;
+}
+
 interface UseWidgetDragOptions {
   widget: Widget;
   scale: number;
   enabled: boolean;
+  camera: WidgetDragCamera;
   /** Touch-selected widgets move with a plain one-finger drag. */
   isArranging: boolean;
   /** A touch released before the long-press without moving. */
   onTap?: () => void;
 }
 
-export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: UseWidgetDragOptions) {
-  const latest = useRef({ widget, scale, enabled, isArranging, onTap });
-  latest.current = { widget, scale, enabled, isArranging, onTap };
+export function useWidgetDrag({ widget, scale, enabled, camera, isArranging, onTap }: UseWidgetDragOptions) {
+  const latest = useRef({ widget, scale, enabled, camera, isArranging, onTap });
+  latest.current = { widget, scale, enabled, camera, isArranging, onTap };
   const gestureCleanupRef = useRef<(() => void) | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
+  const scrollFrameRef = useRef<number | null>(null);
+  const scrollPointerRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+
+  const stopEdgeScroll = useCallback(() => {
+    if (scrollFrameRef.current !== null) window.cancelAnimationFrame(scrollFrameRef.current);
+    scrollFrameRef.current = null;
+    scrollPointerRef.current = null;
+  }, []);
 
   const endGesture = useCallback(() => {
+    stopEdgeScroll();
     gestureCleanupRef.current?.();
     gestureCleanupRef.current = null;
-  }, []);
+  }, [stopEdgeScroll]);
 
   const select = useCallback((source: WidgetSelectionSource) => {
     useStore.getState().setSelectedWidgetId(latest.current.widget.id, source);
@@ -139,6 +163,7 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
     const { widget: current } = latest.current;
     const session = createMoveSession(current.id);
     if (!session) return false;
+    session.startPanY = latest.current.camera.panRef.current.y;
     moveRef.current = session;
     startWidgetDrag(current.id, current.groupId ?? null);
     return true;
@@ -151,13 +176,46 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
       others: session.others,
       anchor: session.anchor,
       deltaX: screenDx / currentScale,
-      deltaY: screenDy / currentScale,
+      deltaY: (screenDy - (latest.current.camera.panRef.current.y - session.startPanY)) / currentScale,
       threshold: SNAP_DISTANCE,
       minOverlap: SNAP_MIN_OVERLAP,
       grid,
     });
     writeTransforms(session);
   }, []);
+
+  const updateEdgeScroll = useCallback((session: MoveSession, x: number, y: number, startX: number, startY: number) => {
+    const camera = latest.current.camera;
+    const viewport = camera.viewportRef.current?.getBoundingClientRect();
+    if (!camera.enabled || !viewport || x < viewport.left || x > viewport.right
+      || getDragScrollVelocity(y, viewport.top, viewport.bottom) === 0) {
+      stopEdgeScroll();
+      return;
+    }
+    scrollPointerRef.current = { x, y, startX, startY };
+    if (scrollFrameRef.current !== null) return;
+    let lastTime = performance.now();
+    const scroll = (time: number) => {
+      scrollFrameRef.current = null;
+      const pointer = scrollPointerRef.current;
+      const currentCamera = latest.current.camera;
+      const rect = currentCamera.viewportRef.current?.getBoundingClientRect();
+      if (moveRef.current !== session || !pointer || !currentCamera.enabled || !rect
+        || pointer.x < rect.left || pointer.x > rect.right) return;
+      const velocity = getDragScrollVelocity(pointer.y, rect.top, rect.bottom);
+      if (velocity === 0) return;
+      const elapsed = Math.min(Math.max(0, time - lastTime), 50) / 1000;
+      lastTime = time;
+      if (elapsed > 0) {
+        const pan = currentCamera.panRef.current;
+        currentCamera.previewCamera({ x: pan.x, y: pan.y + velocity * elapsed }, currentCamera.scaleRef.current);
+        session.cameraScrolled = true;
+        updateMove(session, pointer.x - pointer.startX, pointer.y - pointer.startY, false);
+      }
+      scrollFrameRef.current = window.requestAnimationFrame(scroll);
+    };
+    scrollFrameRef.current = window.requestAnimationFrame(scroll);
+  }, [stopEdgeScroll, updateMove]);
 
   const finishMove = useCallback((commit: boolean, screenDx = 0, screenDy = 0) => {
     const session = moveRef.current;
@@ -170,6 +228,7 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
       session.delta = { x: 0, y: 0 };
       writeTransforms(session);
     }
+    if (session.cameraScrolled) latest.current.camera.commitCamera();
     finishWidgetDrag(session.widgetId);
     if (!commit || (session.delta.x === 0 && session.delta.y === 0)) return;
     useStore.getState().moveWidgetGroup(session.widgetId, session.delta.x, session.delta.y);
@@ -207,7 +266,10 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
         if (!dragging) return;
       }
       moveEvent.preventDefault();
-      if (moveRef.current) updateMove(moveRef.current, dx, dy, false);
+      if (moveRef.current) {
+        updateMove(moveRef.current, dx, dy, false);
+        updateEdgeScroll(moveRef.current, moveEvent.clientX, moveEvent.clientY, startX, startY);
+      }
     };
     const handleUp = (upEvent: PointerEvent) => {
       if (upEvent.pointerId !== pointerId) return;
@@ -229,7 +291,7 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleCancel);
     };
-  }, [endGesture, finishMove, select, startMove, updateMove]);
+  }, [endGesture, finishMove, select, startMove, updateMove, updateEdgeScroll]);
 
   // Touch: long-press lifts the widget; touch-selected widgets drag right away.
   const handleSurfaceTouchStart = useCallback((event: React.TouchEvent) => {
@@ -286,6 +348,7 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
       if (!moveRef.current) return;
       if (moveEvent.cancelable) moveEvent.preventDefault();
       updateMove(moveRef.current, dx, dy, false);
+      updateEdgeScroll(moveRef.current, lastX, lastY, startX, startY);
     };
     const handleEnd = (endEvent: TouchEvent) => {
       const current = findTouch(endEvent.changedTouches);
@@ -320,7 +383,7 @@ export function useWidgetDrag({ widget, scale, enabled, isArranging, onTap }: Us
       window.removeEventListener('touchend', handleEnd, { capture: true });
       window.removeEventListener('touchcancel', handleCancel, { capture: true });
     };
-  }, [endGesture, finishMove, select, startMove, updateMove]);
+  }, [endGesture, finishMove, select, startMove, updateMove, updateEdgeScroll]);
 
   return { handleGripPointerDown, handleSurfaceTouchStart };
 }

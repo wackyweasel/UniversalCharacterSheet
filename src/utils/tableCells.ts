@@ -1,4 +1,4 @@
-import type { CellFormat, TableCell, TableMerge, TableRow, WidgetData } from '../types';
+import type { CellFormat, TableCell, TableColumnSettings, TableMerge, TableRow, WidgetData } from '../types';
 
 export interface TableCoordinate { row: number; col: number }
 export const tableCellKey = ({ row, col }: TableCoordinate): string => `${row}:${col}`;
@@ -6,6 +6,15 @@ export const tableCellValue = (cell: string | TableCell | undefined): string =>
   typeof cell === 'string' ? cell : cell?.value ?? '';
 export const tableCellObject = (cell: string | TableCell | undefined): TableCell =>
   typeof cell === 'string' ? { value: cell } : { ...cell, value: cell?.value ?? '' };
+
+export function withTableAxisSetting(
+  settings: readonly (TableColumnSettings | null | undefined)[],
+  index: number,
+  value: TableColumnSettings,
+): TableColumnSettings[] {
+  return Array.from({ length: Math.max(settings.length, index + 1) },
+    (_, i) => i === index ? value : settings[i] ?? {});
+}
 
 export function getTableCellOwner(merges: TableMerge[], row: number, col: number): TableCoordinate {
   const merge = merges.find(m => row >= m.row && row < m.row + m.rowSpan && col >= m.col && col < m.col + m.colSpan);

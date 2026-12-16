@@ -238,7 +238,7 @@ export function NumberEditor({ widget, updateData, itemEditorOnly = false }: Edi
                       className="widget-control h-10 min-h-0 flex-shrink-0 gap-1 bg-theme-paper px-2 py-1 text-xs"
                     >
                       <PlusIcon className="h-3 w-3" />
-                      Show min/max
+                      <span>Show min/max</span>
                     </button>
                   </Tooltip>
                 ) : (
@@ -250,7 +250,7 @@ export function NumberEditor({ widget, updateData, itemEditorOnly = false }: Edi
                       className="widget-control h-10 min-h-0 flex-shrink-0 gap-1 bg-theme-paper px-2 py-1 text-xs text-red-500 hover:border-red-500 hover:text-red-700"
                     >
                       <MinusIcon className="h-3 w-3" />
-                      Hide min/max
+                      <span>Hide min/max</span>
                     </button>
                   </Tooltip>
                 )}

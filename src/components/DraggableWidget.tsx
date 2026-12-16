@@ -30,7 +30,7 @@ import WidgetOptionsMenu, {
   isWidgetEditTutorialTarget,
   isWidgetMenuTutorialTarget,
 } from './WidgetOptionsMenu';
-import { isTouchContextMenu, useWidgetDrag } from '../hooks/useWidgetDrag';
+import { isTouchContextMenu, useWidgetDrag, type WidgetDragCamera } from '../hooks/useWidgetDrag';
 
 const EDGE_TOLERANCE = 10; // pixels tolerance for edge detection
 import NumberWidget from './widgets/NumberWidget';
@@ -82,6 +82,7 @@ import { useLockedWidgetWheel } from '../hooks/useLockedWidgetWheel';
 interface Props {
   widget: Widget;
   scale: number;
+  dragCamera: WidgetDragCamera;
   isSearchTarget?: boolean;
 }
 
@@ -137,7 +138,7 @@ function hasSameContent(previous: Widget, next: Widget) {
   return true;
 }
 
-function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
+function DraggableWidget({ widget, scale, dragCamera, isSearchTarget = false }: Props) {
   const applyWidgetLayouts = useStore((state) => state.applyWidgetLayouts);
   const bringWidgetToFront = useStore((state) => state.bringWidgetToFront);
   const mode = useStore((state) => state.mode);
@@ -315,6 +316,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
     widget,
     scale,
     enabled: mode !== 'print' && !layoutLocked,
+    camera: dragCamera,
     isArranging,
     onTap: () => setIsTapRevealed(true),
   });

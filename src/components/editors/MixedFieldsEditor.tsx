@@ -127,7 +127,7 @@ export function MixedFieldsEditor({ widget, updateData, fieldEditorOnly = false 
     return (
       <button type="button" onClick={() => toggleBounds(index, !boundsVisible)} className="widget-control h-10 min-h-0 flex-shrink-0 gap-1 bg-theme-paper px-2 py-1 text-xs">
         {boundsVisible ? <MinusIcon className="h-3 w-3" /> : <PlusIcon className="h-3 w-3" />}
-        {boundsVisible ? 'Hide min/max' : 'Show min/max'}
+        <span>{boundsVisible ? 'Hide min/max' : 'Show min/max'}</span>
       </button>
     );
   };

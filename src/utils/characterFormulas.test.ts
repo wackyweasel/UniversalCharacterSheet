@@ -18,6 +18,18 @@ const stats: Widget = {
 };
 
 describe('character formula catalog', () => {
+  it('lists formulas when legacy table settings contain undefined entries', () => {
+    const settings: NonNullable<Widget['data']['tableColumnSettings']> = [];
+    settings[2] = { formula: '@strength + 1' };
+    const character = hero([{
+      id: 'table', type: 'TABLE', x: 0, y: 0,
+      data: { columns: ['A', 'B', 'C'], rows: [], tableColumnSettings: [...settings] },
+    }]);
+
+    expect(collectCharacterFormulas(character).filter((entry) => entry.widgetId === 'table').map((entry) => entry.formula))
+      .toEqual(['@strength + 1']);
+  });
+
   it('clears all sources while preserving values, markup, escaped tokens, buttons and dice', () => {
     const character = hero([stats, {
       id: 'notes', type: 'TEXT', x: 0, y: 0, data: {
