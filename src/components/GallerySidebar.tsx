@@ -721,7 +721,7 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
   const communityItems: Array<GalleryPreset | GalleryTheme | GalleryTemplate> = manifest ? manifest[activeTab] : [];
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredCommunityItems = normalizedSearch
-    ? communityItems.filter((item) => `${item.name} ${'gameSystem' in item ? item.gameSystem : ''} ${item.author} ${item.description}`.toLowerCase().includes(normalizedSearch))
+    ? communityItems.filter((item) => `${item.name} ${'gameSystem' in item ? item.gameSystem : ''} ${item.author} ${item.description ?? ''}`.toLowerCase().includes(normalizedSearch))
     : communityItems;
   const groupedCommunityPresets = activeTab === 'presets'
     ? Object.entries((filteredCommunityItems as GalleryPreset[]).reduce<Record<string, GalleryPreset[]>>((groups, preset) => {

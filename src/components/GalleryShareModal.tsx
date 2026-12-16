@@ -72,8 +72,12 @@ export default function GalleryShareModal({
     setSuccess(false);
   };
 
+  const canSubmit = !!name.trim() && !!author.trim()
+    && (requestGameSystem ? !!gameSystem.trim() : !!description.trim())
+    && !submitting;
+
   const handleSubmit = async () => {
-    if (!name.trim() || (requestGameSystem && !gameSystem.trim()) || !author.trim() || !description.trim() || submitting) {
+    if (!canSubmit) {
       return;
     }
 
@@ -149,7 +153,7 @@ export default function GalleryShareModal({
               />
             </div>
             <div className="mb-4">
-              <label className="block text-sm font-medium mb-1">Description</label>
+              <label className="block text-sm font-medium mb-1">Description{requestGameSystem && ' (optional)'}</label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -164,7 +168,7 @@ export default function GalleryShareModal({
               </button>
               <button
                 onClick={handleSubmit}
-                disabled={!name.trim() || (requestGameSystem && !gameSystem.trim()) || !author.trim() || !description.trim() || submitting}
+                disabled={!canSubmit}
                 className="px-4 py-2 rounded-button font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
               >
                 {submitting ? 'Submitting…' : 'Submit'}

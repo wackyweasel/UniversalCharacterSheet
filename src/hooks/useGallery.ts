@@ -13,7 +13,7 @@ export interface GalleryPreset {
   name: string;
   gameSystem: string;
   author: string;
-  description: string;
+  description?: string;
   file: string;
 }
 
