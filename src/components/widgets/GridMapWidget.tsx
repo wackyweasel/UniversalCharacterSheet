@@ -231,7 +231,9 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
   const sessionRole = useSessionStore((state) => state.role);
   const sessionSelfRole = useSessionStore((state) => state.selfRole);
   const sessionSelfId = useSessionStore((state) => state.selfId);
-  const sessionCharacterId = useSessionStore((state) => state.characterId);
+  const sessionMode = useSessionStore((state) => state.sessionMode);
+  const boardCharacterId = useSessionStore((state) => state.boardCharacterId);
+  const sharedCharacterIds = useSessionStore((state) => state.sharedCharacterIds);
   const sessionParticipants = useSessionStore((state) => state.participants);
   const partyMembers = useSessionStore((state) => state.partyMembers);
   const pendingTokenPlacement = useSessionStore((state) => state.pendingTokenPlacement);
@@ -267,7 +269,10 @@ export default function GridMapWidget({ widget, mode, interactive = true, sheetS
     gridMapLockedForPlayers = true,
   } = widget.data;
 
-  const isOnSharedBoard = Boolean(activeCharacter && sessionCharacterId === activeCharacter.id);
+  // In Table mode only the board is locked down for players; their own and other shared sheets are fully editable.
+  const isOnSharedBoard = Boolean(activeCharacter && (sessionMode === 'table'
+    ? boardCharacterId === activeCharacter.id
+    : sharedCharacterIds.includes(activeCharacter.id)));
   const isGuestOnSharedBoard = sessionRole === 'guest' && isOnSharedBoard;
   const isGuestSpectator = isGuestOnSharedBoard && sessionSelfRole === 'spectator';
   const isGmOrSolo = !isGuestOnSharedBoard;

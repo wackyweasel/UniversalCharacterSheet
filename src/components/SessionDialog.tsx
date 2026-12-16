@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, Eye, LoaderCircle, Lock, LogIn, Plus, RefreshCw, Shield, SlidersHorizontal, Trash2, Unlock, UserX, Users } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { useStore } from '../store/useStore';
-import { readLastPlayerCharacterId, readPlayerTablePrefs, useSessionStore } from '../store/useSessionStore';
+import { guestCopyId, readLastPlayerCharacterId, readPlayerTablePrefs, useSessionStore } from '../store/useSessionStore';
 import type { ParticipantRole, SessionMode } from '../collab/protocol';
 import {
   DEFAULT_PARTY_STAT_SLOTS,
@@ -41,6 +41,7 @@ export { PartyBar as SessionIndicator };
 const primaryButton = 'px-4 py-2 rounded-button font-body text-sm font-bold bg-theme-accent text-theme-paper hover:bg-theme-accent-hover disabled:opacity-50 disabled:cursor-not-allowed';
 const secondaryButton = 'px-3.5 py-2 rounded-button font-body text-sm border border-theme-border hover:bg-theme-accent/10';
 const inputClass = 'mt-1 w-full px-3 py-2 bg-theme-background border-[length:var(--border-width)] border-theme-border rounded-button text-theme-ink text-sm';
+const disclosureSummary = 'flex cursor-pointer list-none items-center gap-2 px-2.5 py-2 text-xs font-semibold hover:text-theme-accent [&::-webkit-details-marker]:hidden';
 
 function NameField({ autoFocus, label = 'Your name' }: { autoFocus?: boolean; label?: string }) {
   const displayName = useSessionStore((state) => state.displayName);
@@ -114,6 +115,33 @@ function CopyLink({ label, link, secondaryLink, secondaryLabel }: { label: strin
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The invite link is the same every time you host from this browser; renewing it cuts off everyone holding the old one. */
+function RenewLink({ reusable, onRenew }: { reusable: boolean; onRenew: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-theme-muted">
+      <p className="min-w-0 flex-1">
+        {reusable
+          ? 'This link stays the same every time you host from this browser.'
+          : 'Another tab is using your usual link, so this session has a temporary one.'}
+      </p>
+      {confirming ? (
+        <span className="flex items-center gap-1.5">
+          <span className="font-semibold text-theme-ink">Disconnects everyone.</span>
+          <button type="button" onClick={() => { setConfirming(false); onRenew(); }} className="rounded-button border border-red-500/60 px-2 py-0.5 font-semibold text-red-500 hover:bg-red-600 hover:text-white">Generate</button>
+          <button type="button" onClick={() => setConfirming(false)} className="rounded-button px-2 py-0.5 font-semibold hover:text-theme-ink">Cancel</button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => setConfirming(true)} className="flex items-center gap-1 rounded-button px-1.5 py-0.5 font-semibold transition-colors hover:bg-theme-accent/10 hover:text-theme-ink">
+          <RefreshCw className="h-3 w-3" />
+          Generate a new link
+        </button>
+      )}
     </div>
   );
 }
@@ -288,6 +316,224 @@ function HostParticipantManager() {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** Which characters are shared in a session and which players can open each one. */
+function SharedCharactersManager() {
+  const access = useSessionStore((state) => state.access);
+  const participants = useSessionStore((state) => state.participants);
+  const addSharedCharacter = useSessionStore((state) => state.addSharedCharacter);
+  const removeSharedCharacter = useSessionStore((state) => state.removeSharedCharacter);
+  const setStartCharacter = useSessionStore((state) => state.setStartCharacter);
+  const setCharacterAccess = useSessionStore((state) => state.setCharacterAccess);
+  const characters = useStore((state) => state.characters);
+  const transientCharacterIds = useStore((state) => state.transientCharacterIds);
+  const [open, setOpen] = useState(false);
+  // A change that would take a character away from players who are looking at it asks where to send them.
+  const [pending, setPending] = useState<
+    | { kind: 'access'; target: string | 'all'; characterId: string }
+    | { kind: 'remove'; characterId: string }
+    | null
+  >(null);
+  const [destination, setDestination] = useState('');
+  const promptRef = useRef<HTMLDivElement>(null);
+
+  // The prompt can sit below the fold of the dialog, so bring it into view when it appears.
+  useEffect(() => {
+    if (pending) promptRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [pending]);
+
+  if (!access) return null;
+  const shared = access.characters;
+  const guests = participants.filter((participant) => !participant.isHost);
+  const sharedIds = new Set(shared.map((entry) => entry.id));
+  const unshared = characters.filter((character) => !sharedIds.has(character.id) && !transientCharacterIds.includes(character.id));
+  const nameOf = (id: string) => shared.find((entry) => entry.id === id)?.name ?? 'Character';
+
+  const viewersOf = (characterId: string, target?: string | 'all') => guests.filter((guest) => {
+    const state = access.guests[guest.id];
+    return state?.viewing === characterId && (target === undefined || target === 'all' || target === guest.id);
+  });
+
+  const viewersNow = pending ? viewersOf(pending.characterId, pending.kind === 'access' ? pending.target : undefined) : [];
+  // Only characters every affected player can open are offered as a destination.
+  const destinationsFor = (characterId: string, viewers: typeof guests) => shared.filter((entry) => (
+    entry.id !== characterId && viewers.every((guest) => access.guests[guest.id]?.access.includes(entry.id))
+  ));
+  const destinationOptions = pending && viewersNow.length ? destinationsFor(pending.characterId, viewersNow) : [];
+  const selectedDestination = destinationOptions.find((entry) => entry.id === destination) ?? destinationOptions[0];
+  const withoutDestination = pending ? viewersNow.filter((guest) => !destinationsFor(pending.characterId, [guest]).length) : [];
+
+  const revoke = (change: NonNullable<typeof pending>, redirectTo?: string) => {
+    if (change.kind === 'access') setCharacterAccess(change.target, change.characterId, false, redirectTo);
+    else removeSharedCharacter(change.characterId, redirectTo);
+    setPending(null);
+  };
+
+  const startRevoke = (next: NonNullable<typeof pending>) => {
+    const target = next.kind === 'access' ? next.target : undefined;
+    const viewers = viewersOf(next.characterId, target);
+    if (viewers.length === 0) {
+      revoke(next);
+      return;
+    }
+    const options = destinationsFor(next.characterId, viewers);
+    setDestination(options.find((entry) => entry.id === access.startId)?.id ?? options[0]?.id ?? '');
+    setPending(next);
+  };
+
+  const toggleAccess = (target: string | 'all', characterId: string, allowed: boolean) => {
+    if (allowed) setCharacterAccess(target, characterId, true);
+    else startRevoke({ kind: 'access', target, characterId });
+  };
+
+  return (
+    <div className="mt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => { setPending(null); setOpen((value) => !value); }}
+        className="flex w-full items-center gap-2 rounded-button border border-theme-border bg-theme-background/50 px-3 py-2 text-left text-xs transition-colors hover:border-theme-accent"
+      >
+        <Users className="h-3.5 w-3.5 shrink-0 text-theme-accent" />
+        <div className="min-w-0 flex-1">
+          <span className="font-semibold text-theme-ink">Characters &amp; access</span>
+          <p className="truncate text-[11px] text-theme-muted">{shared.length === 1 ? '1 character shared' : `${shared.length} characters shared`}</p>
+        </div>
+        {open ? <ChevronDown className="h-4 w-4 shrink-0 text-theme-muted" /> : <ChevronRight className="h-4 w-4 shrink-0 text-theme-muted" />}
+      </button>
+
+      {open && (
+        <div className="mt-2 space-y-3 font-body text-xs">
+          <ul className="space-y-1.5">
+            {shared.map((entry) => {
+              if (access.boardId === entry.id) {
+                return (
+                  <li key={entry.id} className="flex items-center gap-2 px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 break-words font-semibold">{entry.name}</span>
+                    <span className="shrink-0 text-[11px] text-theme-muted">Table board · Everyone</span>
+                  </li>
+                );
+              }
+              const allowedCount = guests.filter((guest) => access.guests[guest.id]?.access.includes(entry.id)).length;
+              const canSetStart = !access.boardId && shared.length > 1;
+              return (
+                <li key={entry.id}>
+                  <details className="group rounded-button border border-theme-border/70 bg-theme-background/50">
+                    <summary className={disclosureSummary}>
+                      <span className="min-w-0 flex-1 break-words">{entry.name}</span>
+                      {canSetStart && access.startId === entry.id && <span className="text-[11px] text-theme-muted">Start</span>}
+                      {guests.length > 0 && <span className="shrink-0 text-[11px] text-theme-muted">{allowedCount}/{guests.length} {guests.length === 1 ? 'player' : 'players'}</span>}
+                      <ChevronRight className="h-4 w-4 shrink-0 group-open:rotate-90" />
+                    </summary>
+                    <div className="border-t border-theme-border/60 px-2.5 py-1">
+                      {canSetStart && (
+                        <label className="flex cursor-pointer items-center gap-2 py-2">
+                          <input
+                            type="radio"
+                            name="shared-start-character"
+                            checked={access.startId === entry.id}
+                            onChange={() => setStartCharacter(entry.id)}
+                            className="h-4 w-4 accent-theme-accent"
+                          />
+                          New players start here
+                        </label>
+                      )}
+                      <label className="flex cursor-pointer items-center gap-2 py-2 font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={access.everyone.includes(entry.id)}
+                          onChange={(event) => toggleAccess('all', entry.id, event.target.checked)}
+                          className="h-4 w-4 shrink-0 accent-theme-accent"
+                        />
+                        Everyone, including new players
+                      </label>
+                      {guests.map((guest) => (
+                        <label key={guest.id} className="flex cursor-pointer items-center gap-2 py-2">
+                          <input
+                            type="checkbox"
+                            checked={access.guests[guest.id]?.access.includes(entry.id) ?? false}
+                            onChange={(event) => toggleAccess(guest.id, entry.id, event.target.checked)}
+                            aria-label={`${guest.name} can open ${entry.name}`}
+                            className="h-4 w-4 shrink-0 accent-theme-accent"
+                          />
+                          <span className="min-w-0 flex-1 break-words">{guest.name}</span>
+                          {access.guests[guest.id]?.viewing === entry.id && <span className="text-[11px] text-theme-muted">Viewing</span>}
+                        </label>
+                      ))}
+                      {shared.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => startRevoke({ kind: 'remove', characterId: entry.id })}
+                          aria-label={`Stop sharing ${entry.name}`}
+                          className="flex items-center gap-2 py-2 text-red-500 hover:underline"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Stop sharing
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+
+          {unshared.length > 0 && (
+            <select
+              aria-label="Share another character"
+              value=""
+              onChange={(event) => event.target.value && addSharedCharacter(event.target.value)}
+              className={`${inputClass} !mt-0`}
+            >
+              <option value="">Share another character…</option>
+              {unshared.map((character) => (
+                <option key={character.id} value={character.id}>{character.name}</option>
+              ))}
+            </select>
+          )}
+
+          {pending && (
+            <div ref={promptRef} role="alertdialog" aria-label="Where should these players go?" className="space-y-2 rounded-button border border-amber-500/50 bg-amber-500/10 p-2.5">
+              <p className="break-words">
+                {viewersNow.length > 0
+                  ? `${viewersNow.map((guest) => guest.name).join(', ')} ${viewersNow.length === 1 ? 'is' : 'are'} currently on `
+                  : 'No one is currently on '}
+                <strong>{nameOf(pending.characterId)}</strong>.
+              </p>
+              {selectedDestination ? (
+                <>
+                  <p>Send them to:</p>
+                  <select
+                    aria-label="Send them to"
+                    value={selectedDestination.id}
+                    onChange={(event) => setDestination(event.target.value)}
+                    className={`${inputClass} !mt-0`}
+                  >
+                    {destinationOptions.map((entry) => (
+                      <option key={entry.id} value={entry.id}>{entry.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-theme-muted">Only characters they can open are listed.</p>
+                </>
+              ) : (
+                <>
+                  {withoutDestination.length < viewersNow.length && <p>Each player with another available character will switch to it automatically.</p>}
+                  {withoutDestination.length > 0 && <p>Waiting for access to another character: {withoutDestination.map((guest) => guest.name).join(', ')}.</p>}
+                </>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setPending(null)} className={`${secondaryButton} !py-1 !px-2.5 text-xs`}>Cancel</button>
+                <button type="button" onClick={() => revoke(pending, selectedDestination?.id)} className={`${primaryButton} !py-1 !px-2.5 text-xs`}>
+                  {pending.kind === 'remove' ? 'Stop sharing' : 'Remove access'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -641,6 +887,8 @@ export default function SessionDialog() {
   const detail = useSessionStore((state) => state.detail);
   const hostId = useSessionStore((state) => state.hostId);
   const characterId = useSessionStore((state) => state.characterId);
+  const boardCharacterId = useSessionStore((state) => state.boardCharacterId);
+  const multipleGuestCharacters = useSessionStore((state) => state.guestCharacters.length > 1);
   const dialogOpen = useSessionStore((state) => state.dialogOpen);
   const pendingJoinId = useSessionStore((state) => state.pendingJoinId);
   const pendingJoinRole = useSessionStore((state) => state.pendingJoinRole);
@@ -648,6 +896,8 @@ export default function SessionDialog() {
   const startHosting = useSessionStore((state) => state.startHosting);
   const joinSession = useSessionStore((state) => state.joinSession);
   const leaveSession = useSessionStore((state) => state.leaveSession);
+  const renewInviteLink = useSessionStore((state) => state.renewInviteLink);
+  const linkReusable = useSessionStore((state) => state.linkReusable);
   const saveGuestCopy = useSessionStore((state) => state.saveGuestCopy);
   const setLocked = useSessionStore((state) => state.setLocked);
   const setStatSlots = useSessionStore((state) => state.setStatSlots);
@@ -656,7 +906,9 @@ export default function SessionDialog() {
   const characters = useStore((state) => state.characters);
   const transientCharacterIds = useStore((state) => state.transientCharacterIds);
   const activeCharacter = characters.find((character) => character.id === (characterId ?? activeCharacterId));
+  const copyId = useSessionStore((state) => guestCopyId(state, activeCharacterId));
   const sharedName = activeCharacter?.name;
+  const boardName = characters.find((character) => character.id === boardCharacterId)?.name;
   const savedCharacters = useMemo(
     () => characters.filter((character) => !transientCharacterIds.includes(character.id)),
     [characters, transientCharacterIds],
@@ -666,6 +918,7 @@ export default function SessionDialog() {
   const [manualJoinCode, setManualJoinCode] = useState('');
   const [hostModeDraft, setHostModeDraft] = useState<SessionMode>('table');
   const [slotsDraft, setSlotsDraft] = useState<PartyStatSlot[]>(() => activeCharacter?.tableStatSlots ?? DEFAULT_PARTY_STAT_SLOTS);
+  const [extraShareIds, setExtraShareIds] = useState<string[]>([]);
   const [configureStartOpen, setConfigureStartOpen] = useState(false);
   const [configureHostOpen, setConfigureHostOpen] = useState(false);
   const [joinCharId, setJoinCharId] = useState<string>('');
@@ -686,6 +939,7 @@ export default function SessionDialog() {
       setNotice(null);
       setConfigureStartOpen(false);
       setConfigureHostOpen(false);
+      setExtraShareIds([]);
       return;
     }
     setSlotsDraft(activeCharacter?.tableStatSlots ?? DEFAULT_PARTY_STAT_SLOTS);
@@ -779,16 +1033,20 @@ export default function SessionDialog() {
         {phase === 'starting' || !link ? (
           <p className="mt-4 flex items-center gap-2 font-body text-sm"><LoaderCircle className="h-4 w-4 animate-spin" />Starting the session…</p>
         ) : (
-          <CopyLink
-            label={sessionMode === 'table' ? 'Player invite link' : 'Editor invite link'}
-            link={link}
-            secondaryLink={spectatorLink}
-            secondaryLabel="Copy spectator link"
-          />
+          <>
+            <CopyLink
+              label={sessionMode === 'table' ? 'Player invite link' : 'Editor invite link'}
+              link={link}
+              secondaryLink={spectatorLink}
+              secondaryLabel="Copy spectator link"
+            />
+            <RenewLink reusable={linkReusable} onRenew={() => void renewInviteLink()} />
+          </>
         )}
 
         {detail && <p role="alert" className="mt-3 font-body text-sm text-amber-500">{detail}</p>}
         <HostParticipantManager />
+        <SharedCharactersManager />
 
         <div className="mt-4">
           <button
@@ -853,7 +1111,7 @@ export default function SessionDialog() {
             {selfRole === 'spectator'
               ? `Viewing ${sharedName ? `“${sharedName}”` : 'the shared board'} as a read-only spectator.`
               : sessionMode === 'table'
-                ? `Connected to ${sharedName ? `“${sharedName}”` : 'the GM table'}. Switch between your own sheet and the Table Board anytime from the bottom-left dock.`
+                ? `Connected to ${boardName ? `“${boardName}”` : 'the GM table'}. Switch ${multipleGuestCharacters ? 'between characters and the Table Board' : 'between your own sheet and the Table Board'} from the session dock.`
                 : `Co-editing ${sharedName ? `“${sharedName}”` : 'the shared character'} with the host.`}
           </p>
         )}
@@ -867,20 +1125,20 @@ export default function SessionDialog() {
         {notice && <p role="status" className="mt-3 font-body text-sm text-green-600">{notice}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-6">
           <div>
-            {phase !== 'connecting' && (
+            {phase !== 'connecting' && copyId && (
               <button
                 type="button"
                 onClick={() => setNotice(saveGuestCopy() ? 'A copy was added to your workspace.' : 'Nothing to save.')}
                 className="px-2.5 py-1.5 rounded-button font-body text-xs font-semibold text-theme-muted hover:bg-theme-accent/10 hover:text-theme-ink transition-colors"
               >
-                Save table copy
+                {copyId === boardCharacterId ? 'Save table copy' : 'Save character copy'}
               </button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {phase === 'lost' && hostId && <button type="button" onClick={() => void joinSession(hostId)} className={secondaryButton}>Reconnect</button>}
             <button type="button" onClick={leaveSession} className="px-3.5 py-2 rounded-button font-body text-sm font-semibold border border-red-500/60 text-red-500 hover:bg-red-600 hover:text-white transition-colors">Leave session</button>
-            <button type="button" onClick={closeDialog} className={primaryButton}>{phase === 'active' ? 'Go to Table' : 'Close'}</button>
+            <button type="button" onClick={closeDialog} className={primaryButton}>{phase === 'active' ? 'Done' : 'Close'}</button>
           </div>
         </div>
       </>
@@ -1037,7 +1295,7 @@ export default function SessionDialog() {
                   Co-Edit Sheet
                 </div>
                 <p className="mt-1 text-[11px] leading-snug text-theme-muted">
-                  Everyone collaborates together on this single character sheet.
+                  Collaborate on one or more shared characters in real time.
                 </p>
               </button>
             </div>
@@ -1048,6 +1306,35 @@ export default function SessionDialog() {
               </p>
             ) : (
               <p className="font-body text-sm text-amber-500 mt-3">Open one of your saved characters to host a session.</p>
+            )}
+
+            {canHostActive && savedCharacters.length > 1 && (
+              <details className="group mt-3 rounded-button border border-theme-border bg-theme-background/50 font-body">
+                <summary className={disclosureSummary}>
+                  <ChevronRight className="h-4 w-4 shrink-0 group-open:rotate-90" />
+                  {extraShareIds.length
+                    ? `${extraShareIds.length} additional character${extraShareIds.length === 1 ? '' : 's'} selected`
+                    : 'Share additional characters (optional)'}
+                </summary>
+                <p className="mb-1 px-2.5 text-[11px] text-theme-muted">
+                  After starting, choose who can open each character in Characters &amp; access.
+                </p>
+                <div className="max-h-32 overflow-y-auto px-2.5 pb-1">
+                  {savedCharacters.filter((character) => character.id !== activeCharacterId).map((character) => (
+                    <label key={character.id} className="flex cursor-pointer items-center gap-2 py-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={extraShareIds.includes(character.id)}
+                        onChange={(event) => setExtraShareIds((current) => (
+                          event.target.checked ? [...current, character.id] : current.filter((id) => id !== character.id)
+                        ))}
+                        className="h-4 w-4 shrink-0 accent-theme-accent"
+                      />
+                      <span className="min-w-0 break-words">{character.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </details>
             )}
 
             <NameField label={hostModeDraft === 'table' ? 'GM display name' : 'Your name'} />
@@ -1082,7 +1369,7 @@ export default function SessionDialog() {
               <button
                 type="button"
                 disabled={!canHostActive}
-                onClick={() => activeCharacterId && void startHosting(activeCharacterId, { mode: hostModeDraft, statSlots: slotsDraft })}
+                onClick={() => activeCharacterId && void startHosting(activeCharacterId, { mode: hostModeDraft, statSlots: slotsDraft, characterIds: extraShareIds })}
                 className={primaryButton}
               >
                 {hostModeDraft === 'table' ? 'Start Table Session' : 'Start Co-Edit Session'}

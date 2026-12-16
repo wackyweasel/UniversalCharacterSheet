@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Eye, EyeOff, Lock, MapPin, PanelLeft, PanelRight, Settings, Swords, Users } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
-import { useSessionStore } from '../store/useSessionStore';
+import { hostCharacterIdOf, useSessionStore } from '../store/useSessionStore';
 import { useStore } from '../store/useStore';
 import type { GridMapToken, InitiativeEncounterEntry } from '../types';
 import { getSemanticStatColor, type PartyMemberSnapshot } from '../collab/partyStats';
@@ -22,7 +22,7 @@ export default function PartyBar() {
   const participants = useSessionStore((state) => state.participants);
   const partyMembers = useSessionStore((state) => state.partyMembers);
   const selfId = useSessionStore((state) => state.selfId);
-  const sharedCharacterId = useSessionStore((state) => state.characterId);
+  const sharedCharacterId = useSessionStore((state) => state.boardCharacterId ?? state.characterId);
   const playerCharacterId = useSessionStore((state) => state.playerCharacterId);
   const whisperMode = useSessionStore((state) => state.whisperMode);
   const dialogOpen = useSessionStore((state) => state.dialogOpen);
@@ -43,6 +43,8 @@ export default function PartyBar() {
   const [actionToast, setActionToast] = useState<string | null>(null);
   const statSlots = useSessionStore((state) => state.statSlots);
   const inviteLink = useSessionStore((state) => state.link);
+  const guestCharacters = useSessionStore((state) => state.guestCharacters);
+  const openSharedCharacter = useSessionStore((state) => state.openSharedCharacter);
 
   // Auto-collapse while placing a player token so the entire Grid Map (including bottom-left rooms) is unobstructed.
   useEffect(() => {
@@ -61,6 +63,10 @@ export default function PartyBar() {
 
   const viewingTable = activeCharacterId === sharedCharacterId;
   const viewingPlayerChar = Boolean(playerCharacterId && activeCharacterId === playerCharacterId);
+  const multipleShared = guestCharacters.length > 1;
+  const boardId = isTable ? hostCharacterIdOf(sharedCharacterId) : undefined;
+  const board = guestCharacters.find((entry) => entry.id === boardId);
+  const activeSharedId = hostCharacterIdOf(activeCharacterId);
 
   const flashNotice = (msg: string) => {
     setActionToast(msg);
@@ -172,11 +178,14 @@ export default function PartyBar() {
 
   const partyById = new Map(partyMembers.map((member) => [member.participantId, member]));
 
+  // The sheet's centered camera bar (42px tall, up to 560px wide) would collide with the dock on narrower screens, so lift the dock above it.
+  const clearCameraBar = activeCharacterId ? 'max-[1199px]:bottom-[calc(max(10px,env(safe-area-inset-bottom))+50px)]' : '';
+
   return (
     <aside
       aria-label="Live session dock"
       data-print-hide="true"
-      className={`fixed bottom-3 ${dockSide === 'left' ? 'left-3' : 'right-3'} z-[60] flex max-w-[min(300px,calc(100vw-1.5rem))] min-w-[200px] flex-col overflow-hidden rounded-theme border-[length:var(--border-width)] border-theme-border bg-theme-paper/95 text-theme-ink shadow-theme backdrop-blur-sm font-body text-xs`}
+      className={`fixed bottom-3 ${clearCameraBar} ${dockSide === 'left' ? 'left-3' : 'right-3'} z-[60] flex max-w-[min(300px,calc(100vw-1.5rem))] min-w-[200px] flex-col overflow-hidden rounded-theme border-[length:var(--border-width)] border-theme-border bg-theme-paper text-theme-ink shadow-theme font-body text-xs`}
     >
       {/* Top status bar */}
       <div className="flex items-center gap-1.5 px-2.5 py-2">
@@ -233,8 +242,38 @@ export default function PartyBar() {
         </button>
       </div>
 
+      {role === 'guest' && multipleShared && (
+        <div className="border-t border-theme-border/60 p-1.5">
+          <select
+            aria-label="Switch character"
+            value={activeSharedId ?? ''}
+            onChange={(event) => {
+              if (event.target.value) openSharedCharacter(event.target.value);
+              else switchTableView('character');
+            }}
+            className="w-full truncate rounded-button border border-theme-border bg-theme-paper px-2 py-1 text-[11px] font-semibold text-theme-ink"
+          >
+            {isTable && playerChar ? (
+              <optgroup label="My character">
+                <option value="">{playerChar.name}</option>
+              </optgroup>
+            ) : !activeSharedId && <option disabled value="">Open a shared sheet…</option>}
+            {board && (
+              <optgroup label="Table">
+                <option value={board.id}>{board.name}</option>
+              </optgroup>
+            )}
+            <optgroup label="Shared characters">
+              {guestCharacters.filter((entry) => entry.id !== boardId).map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.name}</option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+      )}
+
       {/* 1-click Table <-> My Character switcher for guests in Table Mode */}
-      {isTable && role === 'guest' && playerChar && (
+      {isTable && role === 'guest' && playerChar && !multipleShared && (
         <div className="grid grid-cols-2 gap-1 border-t border-theme-border/60 bg-theme-background/60 p-1.5">
           <button
             type="button"

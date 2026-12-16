@@ -2,7 +2,7 @@ import type { Character } from '../types';
 import { isPatch, type Patch } from './patch';
 import type { PartyCondition, PartyMemberSnapshot, PartyStatSlot, PartyStatValue } from './partyStats';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MAX_GUESTS = 8;
 export const MAX_NAME_LENGTH = 32;
 
@@ -61,11 +61,19 @@ export interface SharedTimelineEntry extends TimelineEntry {
   visibility?: SharedTimelineVisibility;
 }
 
+/** A character the host shares in a session. */
+export interface SharedCharacterInfo {
+  id: string;
+  name: string;
+}
+
 export type GuestMessage =
   | { t: 'hello'; proto: number; name: string; role?: ParticipantRole; clientId?: string }
-  | { t: 'patch'; n: number; patch: Patch }
+  | { t: 'patch'; n: number; c: string; patch: Patch }
+  | { t: 'open'; c: string }
+  | { t: 'viewing'; c: string | null }
   | { t: 'cursor'; at: CursorUpdate }
-  | { t: 'timeline'; entry: TimelineEntry; visibility?: SharedTimelineVisibility }
+  | { t: 'timeline'; entry: TimelineEntry; visibility?: SharedTimelineVisibility; c?: string }
   | { t: 'partyState'; snapshot: PartyMemberSnapshot | null }
   | { t: 'sheetSnapshot'; character: Character };
 
@@ -75,18 +83,27 @@ export type HostMessage =
     you: string;
     mode: SessionMode;
     role: ParticipantRole;
-    character: Character;
+    /** The character the guest starts on; absent when they have access to none. */
+    characterId?: string;
+    character?: Character;
+    /** In Table mode, the shared board; guests can always open it. */
+    boardId?: string;
+    /** Every character this guest can open. */
+    characters: SharedCharacterInfo[];
     peers: Participant[];
     statSlots: PartyStatSlot[];
     party: PartyMemberSnapshot[];
   }
   | { t: 'reject'; reason: string }
-  | { t: 'patch'; patch: Patch }
+  | { t: 'patch'; c: string; patch: Patch }
+  | { t: 'character'; c: string; character: Character }
+  /** The guest's access changed. `redirect` is where to go if they were on a character they lost (`null` for none). */
+  | { t: 'access'; characters: SharedCharacterInfo[]; redirect?: string | null }
   | { t: 'ack'; n: number }
   | { t: 'peers'; peers: Participant[] }
   | { t: 'role'; role: ParticipantRole }
   | { t: 'cursor'; id: string; at: CursorUpdate }
-  | { t: 'timeline'; entry: SharedTimelineEntry }
+  | { t: 'timeline'; entry: SharedTimelineEntry; c?: string }
   | { t: 'party'; members: PartyMemberSnapshot[] }
   | { t: 'statSlots'; slots: PartyStatSlot[] }
   | { t: 'sheetRequest'; active: boolean }
@@ -110,7 +127,8 @@ export interface HostEndpoint {
 }
 
 export interface Transport {
-  host(): Promise<HostEndpoint>;
+  /** `preferredId` is reused when free; otherwise a fresh id is used, so check `HostEndpoint.id`. */
+  host(preferredId?: string): Promise<HostEndpoint>;
   join(hostId: string): Promise<Connection>;
 }
 
@@ -125,6 +143,7 @@ export function cleanName(name: unknown, fallback: string): string {
 
 const MAX_COORDINATE = 1_000_000;
 const MAX_ID_LENGTH = 100;
+const MAX_SHARED_CHARACTERS = 50;
 const MAX_STAT_SLOTS = 12;
 const MAX_CONDITIONS = 16;
 const MAX_PORTRAIT_LENGTH = 100_000;
@@ -251,6 +270,22 @@ function parsePartyList(value: unknown): PartyMemberSnapshot[] | undefined {
   return members;
 }
 
+function parseCharacterId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : undefined;
+}
+
+function parseSharedCharacters(value: unknown): SharedCharacterInfo[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_SHARED_CHARACTERS) return undefined;
+  const characters: SharedCharacterInfo[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return undefined;
+    const id = parseCharacterId(item.id);
+    if (!id || typeof item.name !== 'string') return undefined;
+    characters.push({ id, name: cleanName(item.name, 'Character') });
+  }
+  return characters;
+}
+
 const CLIENT_ID_PATTERN = /^[a-zA-Z0-9_-]{4,64}$/;
 
 export function parseGuestMessage(value: unknown): GuestMessage | null {
@@ -269,7 +304,17 @@ export function parseGuestMessage(value: unknown): GuestMessage | null {
     };
   }
   if (value.t === 'patch' && typeof value.n === 'number' && isPatch(value.patch)) {
-    return { t: 'patch', n: value.n, patch: value.patch };
+    const c = parseCharacterId(value.c);
+    return c ? { t: 'patch', n: value.n, c, patch: value.patch } : null;
+  }
+  if (value.t === 'open') {
+    const c = parseCharacterId(value.c);
+    return c ? { t: 'open', c } : null;
+  }
+  if (value.t === 'viewing') {
+    if (value.c === null) return { t: 'viewing', c: null };
+    const c = parseCharacterId(value.c);
+    return c ? { t: 'viewing', c } : null;
   }
   if (value.t === 'cursor') {
     const at = parseCursor(value.at);
@@ -279,7 +324,8 @@ export function parseGuestMessage(value: unknown): GuestMessage | null {
     const entry = parseTimelineEntry(value.entry);
     if (!entry) return null;
     const visibility = parseVisibility(value.visibility);
-    return { t: 'timeline', entry, ...(visibility ? { visibility } : {}) };
+    const c = parseCharacterId(value.c);
+    return { t: 'timeline', entry, ...(visibility ? { visibility } : {}), ...(c ? { c } : {}) };
   }
   if (value.t === 'partyState') {
     if (value.snapshot === null) return { t: 'partyState', snapshot: null };
@@ -312,19 +358,29 @@ export function parseHostMessage(value: unknown): HostMessage | null {
       const role = parseRole(value.role);
       const statSlots = parseStatSlots(value.statSlots);
       const party = parsePartyList(value.party);
+      const characters = parseSharedCharacters(value.characters);
+      const characterId = value.characterId === undefined ? undefined : parseCharacterId(value.characterId);
+      const boardId = value.boardId === undefined ? undefined : parseCharacterId(value.boardId);
+      const hasCharacter = isRecord(value.character);
+      // A character and the id it belongs to come together, and the id must be one the guest can open.
+      const consistent = hasCharacter === (characterId !== undefined)
+        && (characterId === undefined || (characters?.some((entry) => entry.id === characterId) ?? false));
       return typeof value.you === 'string'
         && mode !== undefined
         && role !== undefined
-        && isRecord(value.character)
         && isParticipantList(value.peers)
         && statSlots !== undefined
         && party !== undefined
+        && characters !== undefined
+        && consistent
         ? {
           t: 'welcome',
           you: value.you,
           mode,
           role,
-          character: value.character as unknown as Character,
+          ...(characterId !== undefined ? { characterId, character: value.character as unknown as Character } : {}),
+          ...(boardId ? { boardId } : {}),
+          characters,
           peers: value.peers,
           statSlots,
           party,
@@ -333,8 +389,24 @@ export function parseHostMessage(value: unknown): HostMessage | null {
     }
     case 'reject':
       return { t: 'reject', reason: typeof value.reason === 'string' ? value.reason : 'The host refused the connection.' };
-    case 'patch':
-      return isPatch(value.patch) ? { t: 'patch', patch: value.patch } : null;
+    case 'patch': {
+      const c = parseCharacterId(value.c);
+      return c && isPatch(value.patch) ? { t: 'patch', c, patch: value.patch } : null;
+    }
+    case 'character': {
+      const c = parseCharacterId(value.c);
+      return c && isRecord(value.character) && Array.isArray(value.character.sheets)
+        ? { t: 'character', c, character: value.character as unknown as Character }
+        : null;
+    }
+    case 'access': {
+      const characters = parseSharedCharacters(value.characters);
+      if (!characters) return null;
+      if (value.redirect === undefined) return { t: 'access', characters };
+      if (value.redirect === null) return { t: 'access', characters, redirect: null };
+      const redirect = parseCharacterId(value.redirect);
+      return redirect ? { t: 'access', characters, redirect } : null;
+    }
     case 'ack':
       return typeof value.n === 'number' ? { t: 'ack', n: value.n } : null;
     case 'peers':
@@ -351,6 +423,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
       const entry = parseTimelineEntry(isRecord(value.entry) ? value.entry : null);
       const { author, authorColor, visibility } = isRecord(value.entry) ? value.entry : {};
       const parsedVis = parseVisibility(visibility);
+      const timelineCharacter = parseCharacterId(value.c);
       return entry && typeof author === 'string' && typeof authorColor === 'string' && COLOR_PATTERN.test(authorColor)
         ? {
           t: 'timeline',
@@ -360,6 +433,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
             authorColor,
             ...(parsedVis ? { visibility: parsedVis } : {}),
           },
+          ...(timelineCharacter ? { c: timelineCharacter } : {}),
         }
         : null;
     }

@@ -142,6 +142,23 @@ describe('live sessions', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('asks the transport to reuse the given session id', async () => {
+    const hosted: Array<string | undefined> = [];
+    const transport: Transport = {
+      async host(preferredId) {
+        hosted.push(preferredId);
+        return { id: preferredId ?? 'ucs-new', onConnection: () => {}, onLost: () => {}, close: () => {} };
+      },
+      join: async () => { throw new Error('unused'); },
+    };
+    const options = { sessionId: 'ucs-stable' };
+    const host = new HostSession(transport, new MemoryPort(sheetCharacter(), 'host-char'), 'Host', callbacks().handlers, options);
+
+    expect(await host.start()).toBe('ucs-stable');
+    expect(hosted).toEqual(['ucs-stable']);
+    host.stop();
+  });
+
   it('gives a joining guest the host character and lists who is present', async () => {
     const { hostPort, hostCallbacks, guests } = await startSession(2);
 
@@ -807,5 +824,154 @@ describe('live sessions', () => {
     const resumedMap = alicePort2.character!.sheets[0].widgets[0].data;
     expect(resumedMap.gridMapTokens![0].linkedParticipantId).toBe('p-alice1234');
     expect(resumedMap.gridMapPlayerExplored?.['p-alice1234']).toEqual(['2,2', '2,3']);
+  });
+
+  describe('several shared characters', () => {
+    const named = (id: string, name: string): Character => ({ ...sheetCharacter(), id, name });
+    const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
+
+    async function startParty(options: { clientId?: string } = {}) {
+      const transport = memoryNetwork();
+      const ports = { a: new MemoryPort(named('char-a', 'Alice'), 'char-a'), b: new MemoryPort(named('char-b', 'Bob'), 'char-b') };
+      const hostCallbacks = callbacks();
+      const host = new HostSession(transport, ports.a, 'GM', hostCallbacks.handlers, { mode: 'coedit' });
+      host.addCharacter(ports.b);
+      const hostId = await host.start();
+
+      const copies = { a: new MemoryPort(undefined, 'copy-a'), b: new MemoryPort(undefined, 'copy-b') };
+      const log = { characters: [] as string[][], navigations: [] as Array<string | null>, closed: [] as string[] };
+      const guestCallbacks = callbacks();
+      const guest = new GuestSession(
+        transport,
+        (id) => (id === 'char-a' ? copies.a : copies.b),
+        'Pat',
+        {
+          ...guestCallbacks.handlers,
+          onCharacters: (characters) => log.characters.push(characters.map((entry) => entry.id)),
+          onNavigate: (id) => log.navigations.push(id),
+          onCharacterClosed: (id) => log.closed.push(id),
+        },
+        options,
+      );
+      const joined = guest.join(hostId);
+      await vi.advanceTimersByTimeAsync(10);
+      await joined;
+      return { host, guest, ports, copies, log, transport, hostId };
+    }
+
+    it('starts a guest on the first character and keeps the others closed until access is granted', async () => {
+      const { host, guest, copies, log } = await startParty();
+
+      expect(copies.a.character).toMatchObject({ name: 'Alice' });
+      expect(copies.b.character).toBeUndefined();
+      expect(last(log.characters)).toEqual(['char-a']);
+
+      guest.openCharacter('char-b');
+      await settle();
+      expect(copies.b.character).toBeUndefined();
+
+      host.setAccess([...Object.keys(host.getAccess().guests)][0], 'char-b', true);
+      await settle();
+      expect(last(log.characters)).toEqual(['char-a', 'char-b']);
+      guest.openCharacter('char-b');
+      await settle();
+      expect(copies.b.character).toMatchObject({ name: 'Bob' });
+      expect(last(log.navigations)).toBe('char-b');
+    });
+
+    it('keeps each character in sync both ways without mixing them up', async () => {
+      const { host, guest, ports, copies } = await startParty();
+      host.setAccess('all', 'char-b', true);
+      await settle();
+      guest.openCharacter('char-b');
+      await settle();
+
+      ports.b.edit(setValue('hp', 7));
+      copies.a.edit(setValue('hp', 3));
+      await settle();
+      expect(valueOf(copies.b, 'hp')).toBe(7);
+      expect(valueOf(ports.a, 'hp')).toBe(3);
+      expect(valueOf(ports.b, 'hp')).toBe(7);
+      expect(valueOf(copies.a, 'hp')).toBe(3);
+
+      copies.b.edit(setValue('mana', 9));
+      await settle();
+      expect(valueOf(ports.b, 'mana')).toBe(9);
+      expect(valueOf(ports.a, 'mana')).toBe(0);
+    });
+
+    it('sends a guest elsewhere, and drops the copy, when they lose the character they are on', async () => {
+      const { host, guest, ports, copies, log } = await startParty();
+      const guestId = Object.keys(host.getAccess().guests)[0];
+      host.setAccess(guestId, 'char-b', true);
+      await settle();
+      guest.openCharacter('char-b');
+      await settle();
+
+      host.setAccess(guestId, 'char-b', false, 'char-a');
+      await settle();
+
+      expect(last(log.navigations)).toBe('char-a');
+      expect(log.closed).toEqual(['char-b']);
+      ports.b.edit(setValue('hp', 99));
+      await settle();
+      expect(valueOf(copies.b, 'hp')).not.toBe(99);
+    });
+
+    it('shows nothing when the last character is taken away, and shows the next one granted', async () => {
+      const { host, copies, log } = await startParty();
+      const guestId = Object.keys(host.getAccess().guests)[0];
+
+      host.setAccess(guestId, 'char-a', false);
+      await settle();
+      expect(last(log.navigations)).toBeNull();
+
+      host.setAccess(guestId, 'char-b', true);
+      await settle();
+      expect(last(log.navigations)).toBe('char-b');
+      expect(copies.b.character).toMatchObject({ name: 'Bob' });
+    });
+
+    it('ignores edits to a character the guest cannot open', async () => {
+      const { ports, copies, guest } = await startParty();
+      copies.b.character = named('char-b', 'Bob');
+      copies.b.edit(setValue('hp', 5));
+      await settle();
+
+      expect(valueOf(ports.b, 'hp')).toBe(0);
+      guest.leave();
+    });
+
+    it('gives everyone access, including players who join later', async () => {
+      const { host, transport, hostId } = await startParty();
+      host.setAccess('all', 'char-b', true);
+
+      const lateCopy = new MemoryPort(undefined, 'late');
+      const late = new GuestSession(transport, () => lateCopy, 'Late', callbacks().handlers);
+      const joined = late.join(hostId);
+      await vi.advanceTimersByTimeAsync(10);
+      await joined;
+      late.openCharacter('char-b');
+      await settle();
+
+      expect(lateCopy.character).toMatchObject({ name: 'Bob' });
+    });
+
+    it.each([true, false])('restores individual access (%s) over the everyone default on reconnect', async (allowed) => {
+      const { host, guest, transport, hostId } = await startParty({ clientId: 'p-pat12345' });
+      host.setAccess('all', 'char-b', !allowed);
+      host.setAccess('p-pat12345', 'char-b', allowed);
+      await settle();
+      guest.leave();
+      await settle();
+
+      const copy = new MemoryPort(undefined, 'again');
+      const again = new GuestSession(transport, () => copy, 'Pat', callbacks().handlers, { clientId: 'p-pat12345' });
+      const joined = again.join(hostId);
+      await vi.advanceTimersByTimeAsync(10);
+      await joined;
+
+      expect(host.getAccess().guests['p-pat12345'].access.sort()).toEqual(allowed ? ['char-a', 'char-b'] : ['char-a']);
+    });
   });
 });

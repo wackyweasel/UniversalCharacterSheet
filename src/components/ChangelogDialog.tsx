@@ -37,6 +37,15 @@ export function useChangelogOnLoad(ready: boolean): [{ lastSeenVersion: string |
 
 const CHANGELOG_ENTRIES = [
   {
+    version: '1.23.0',
+    changes: [
+      'Events: the icon picker for an "Add an item" effect now opens in front of the event editor instead of behind it.',
+      'Live sessions: share multiple characters in Co-Edit or Table / VTT. Expand "Share additional characters" when starting, or add them later in "Characters & access". Expand a character to choose who can open it. Players can switch between shared characters from the session dock. In Table mode, the same menu includes their own character and the table board.',
+      'Live sessions: the invite link is now the same every time you host from the same browser, so you can reuse the link you already sent. A new "Generate a new link" button in the session window replaces it (this disconnects everyone and restarts the session).',
+      'Live sessions: the session dock at the bottom of the screen now has a solid background instead of a translucent one, and it no longer overlaps the camera control bar on narrower screens.',
+    ],
+  },
+  {
     version: '1.22.3',
     changes: [
       'Mausritter inventory: hover an item to raise or lower its quantity with − / + buttons, and the quantity now always shows as a small badge on the item.',

@@ -96,6 +96,7 @@ class SheetErrorBoundary extends Component<SheetErrorBoundaryProps, SheetErrorBo
 
 function App() {
   const activeCharacterId = useStore((state) => state.activeCharacterId);
+  const guestHasNoCharacter = useSessionStore((state) => state.role === 'guest' && state.noCharacter);
   const recordVisit = useTelemetryStore((state) => state.recordVisit);
   const isWorkspaceHydrated = useStorageWorkspaceStore((state) => state.isHydrated);
   const isSwitchingWorkspace = useStorageWorkspaceStore((state) => state.isSwitchingWorkspace);
@@ -209,6 +210,10 @@ function App() {
           ) : (
             <p className="font-bold">{isSwitchingWorkspace ? 'Switching workspace...' : 'Loading workspace...'}</p>
           )}
+        </main>
+      ) : guestHasNoCharacter ? (
+        <main className={`h-full flex items-center justify-center p-6 text-sm ${darkMode ? 'bg-black text-white/50' : 'bg-gray-100 text-gray-500'}`}>
+          <p>No character is shared with you right now.</p>
         </main>
       ) : activeCharacterId ? (
         <SheetErrorBoundary key={activeCharacterId}>

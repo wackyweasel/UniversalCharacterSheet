@@ -14,6 +14,7 @@ import {
   type Participant,
   type ParticipantRole,
   type SessionMode,
+  type SharedCharacterInfo,
   type SharedTimelineEntry,
   type SharedTimelineVisibility,
   type TimelineEntry,
@@ -38,12 +39,20 @@ export interface SessionCallbacks {
   onStatus(status: SessionStatus, detail?: string): void;
   /** Another participant's pointer moved; the host's own id is `host`. */
   onCursor?(id: string, at: CursorUpdate): void;
-  /** Someone else logged a timeline entry. */
-  onTimeline?(entry: SharedTimelineEntry): void;
+  /** Someone else logged a timeline entry, on this shared character when the id is given. */
+  onTimeline?(entry: SharedTimelineEntry, characterId?: string): void;
+  /** Host callback: who can open which shared character, or where guests are, changed. */
+  onAccess?(state: AccessState): void;
+  /** Guest callback: the shared characters this guest can open (all of them are listed, loaded or not). */
+  onCharacters?(characters: SharedCharacterInfo[]): void;
+  /** Guest callback: show this shared character's local copy, or nothing when `null`. */
+  onNavigate?(characterId: string | null): void;
+  /** Guest callback: the local copy of a shared character is no longer kept in sync and can be discarded. */
+  onCharacterClosed?(characterId: string): void;
   /** Tells this side which participant id is its own. */
   onIdentity?(id: string): void;
   /** Tells a guest the session mode and their current role. */
-  onSessionConfig?(config: { mode: SessionMode; role: ParticipantRole; statSlots: PartyStatSlot[] }): void;
+  onSessionConfig?(config: { mode: SessionMode; role: ParticipantRole; statSlots: PartyStatSlot[]; boardId?: string }): void;
   /** Tells a guest their role was changed live by the host. */
   onRoleChanged?(role: ParticipantRole): void;
   /** Updated party roster snapshots in Table mode. */
@@ -59,6 +68,8 @@ export interface SessionCallbacks {
 export interface HostSessionOptions {
   mode?: SessionMode;
   statSlots?: PartyStatSlot[];
+  /** Session id to reuse so the invite link stays the same between sessions. */
+  sessionId?: string;
 }
 
 export interface GuestSessionOptions {
@@ -290,56 +301,90 @@ interface Guest {
   color: string;
   role: ParticipantRole;
   connection: Connection;
+  /** Ids of the shared characters this guest may open and edit. */
+  access: Set<string>;
+  /** The shared character the guest is looking at, or null when they are on another sheet (such as their own) or on none. */
+  viewing: string | null;
+  /** The guest has no shared character to show and sees a blank screen. */
+  blank: boolean;
 }
 
-/** Owns the character: every change from a guest goes through it, and it tells everyone else. */
+interface SharedEntry {
+  id: string;
+  port: CharacterPort;
+  visiblePort: CharacterPort;
+  sync: CharacterSync;
+}
+
+/** What each guest can open, for the host's access controls. */
+export interface AccessState {
+  characters: SharedCharacterInfo[];
+  /** The character new guests start on. */
+  startId: string;
+  /** In Table mode, the shared board, which every player can always open. */
+  boardId?: string;
+  /** Characters every guest (including later joiners) can open. */
+  everyone: string[];
+  guests: Record<string, { access: string[]; viewing: string | null }>;
+}
+
+/** Owns the shared characters: every change from a guest goes through them, and it tells everyone else. */
 export class HostSession {
   private readonly guests = new Map<string, Guest>();
   private readonly party = new Map<string, PartyMemberSnapshot>();
+  private readonly entries = new Map<string, SharedEntry>();
+  private readonly everyone = new Set<string>();
+  /** What a guest could open when they left, so a reconnecting guest gets the same access back. */
+  private readonly accessMemory = new Map<string, { access: Set<string>; viewing: string | null }>();
   private readonly mode: SessionMode;
+  private readonly sessionId: string | undefined;
   private statSlots: PartyStatSlot[];
   private locked = false;
   private inspectingGuestId: string | null = null;
   private endpoint: HostEndpoint | null = null;
-  private sync: CharacterSync | null = null;
-  private visiblePort: CharacterPort;
+  private startId = '';
+  /** In Table mode, the shared board: every player can always open it and it cannot be removed. */
+  private readonly boardId: string | null;
+  private started = false;
   private stopped = false;
 
   constructor(
     private readonly transport: Transport,
-    private readonly port: CharacterPort,
+    port: CharacterPort,
     private readonly hostName: string,
     private readonly callbacks: SessionCallbacks,
     options: HostSessionOptions = {},
   ) {
     this.mode = options.mode ?? 'coedit';
+    this.sessionId = options.sessionId;
     this.statSlots = options.statSlots ?? [];
-    this.visiblePort = createVisiblePort(port);
+    this.startId = this.addEntry(port) ?? '';
+    this.boardId = this.mode === 'table' && this.startId ? this.startId : null;
+    if (this.boardId) this.everyone.add(this.boardId);
   }
 
   /** Starts accepting guests and returns the id they join with. */
   async start(): Promise<string> {
-    const endpoint = await this.transport.host();
+    const endpoint = await this.transport.host(this.sessionId);
     this.endpoint = endpoint;
-    this.sync = new CharacterSync(
-      this.visiblePort,
-      (patch) => this.broadcast({ t: 'patch', patch }),
-      () => this.stop('ended', 'The shared character was removed.'),
-    );
-    this.sync.start();
+    this.started = true;
+    for (const entry of this.entries.values()) entry.sync.start();
     endpoint.onConnection((connection) => this.accept(connection));
     endpoint.onLost((reason) => this.callbacks.onStatus('error', reason));
     this.callbacks.onStatus('active');
     this.callbacks.onParticipants(this.participants());
     this.callbacks.onParty?.([]);
+    this.announceAccess();
     return endpoint.id;
   }
 
   stop(status: SessionStatus = 'ended', detail?: string): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.sync?.flush();
-    this.sync?.stop();
+    for (const entry of this.entries.values()) {
+      entry.sync.flush();
+      entry.sync.stop();
+    }
     this.broadcast({ t: 'end', reason: detail });
     const guests = [...this.guests.values()];
     const endpoint = this.endpoint;
@@ -354,6 +399,80 @@ export class HostSession {
     this.callbacks.onStatus(status, detail);
     this.callbacks.onParticipants([]);
     this.callbacks.onParty?.([]);
+  }
+
+  /** Shares another character. Guests can only open it once given access. */
+  addCharacter(port: CharacterPort): boolean {
+    if (this.stopped) return false;
+    const id = this.addEntry(port);
+    if (!id) return false;
+    if (this.started) this.entries.get(id)?.sync.start();
+    this.announceAccess();
+    return true;
+  }
+
+  /**
+   * Stops sharing a character. Guests on it are sent to `redirectTo` when they can open it, otherwise to
+   * another character they can open, otherwise to nothing. The last shared character cannot be removed.
+   */
+  removeCharacter(characterId: string, redirectTo?: string | null): boolean {
+    const entry = this.entries.get(characterId);
+    if (!entry || this.entries.size <= 1 || this.stopped || characterId === this.boardId) return false;
+    entry.sync.flush();
+    entry.sync.stop();
+    this.entries.delete(characterId);
+    this.everyone.delete(characterId);
+    if (this.startId === characterId) this.startId = this.entries.keys().next().value as string;
+    for (const guest of this.guests.values()) {
+      if (guest.access.delete(characterId)) this.sendAccess(guest, characterId, redirectTo);
+    }
+    for (const memory of this.accessMemory.values()) memory.access.delete(characterId);
+    this.announceAccess();
+    return true;
+  }
+
+  /** The character guests start on when they join. */
+  setStartCharacter(characterId: string): void {
+    if (this.boardId === null && this.entries.has(characterId)) {
+      this.startId = characterId;
+      this.announceAccess();
+    }
+  }
+
+  /**
+   * Gives a guest (or `'all'` guests, including later joiners) access to a character, or takes it away.
+   * A guest who was on a character they lose is sent to `redirectTo` when they can open it.
+   */
+  setAccess(target: string | 'all', characterId: string, allowed: boolean, redirectTo?: string | null): void {
+    if (this.stopped || !this.entries.has(characterId) || (!allowed && characterId === this.boardId)) return;
+    const guests = target === 'all' ? [...this.guests.values()] : [this.guests.get(target)].filter((guest): guest is Guest => Boolean(guest));
+    if (target === 'all') {
+      if (allowed) this.everyone.add(characterId);
+      else this.everyone.delete(characterId);
+    }
+    for (const guest of guests) {
+      if (guest.access.has(characterId) === allowed) continue;
+      if (allowed) guest.access.add(characterId);
+      else guest.access.delete(characterId);
+      this.sendAccess(guest, allowed ? undefined : characterId, redirectTo, allowed ? characterId : undefined);
+    }
+    if (target === 'all') {
+      for (const memory of this.accessMemory.values()) {
+        if (allowed) memory.access.add(characterId);
+        else memory.access.delete(characterId);
+      }
+    }
+    this.announceAccess();
+  }
+
+  getAccess(): AccessState {
+    return {
+      characters: this.sharedCharacters(),
+      startId: this.startId,
+      boardId: this.boardId ?? undefined,
+      everyone: [...this.everyone],
+      guests: Object.fromEntries([...this.guests.values()].map((guest) => [guest.id, { access: [...guest.access], viewing: guest.viewing }])),
+    };
   }
 
   setLocked(locked: boolean): void {
@@ -376,11 +495,13 @@ export class HostSession {
     const guest = this.guests.get(guestId);
     if (!guest || this.stopped) return;
     this.guests.delete(guestId);
+    this.accessMemory.delete(guestId);
     const removedParty = this.party.delete(guestId);
     if (this.inspectingGuestId === guestId) this.inspectingGuestId = null;
     guest.connection.send({ t: 'end', reason });
     setTimeout(() => guest.connection.close(), END_GRACE_MS);
     this.announcePeers();
+    this.announceAccess();
     if (removedParty) this.announceParty();
   }
 
@@ -401,6 +522,74 @@ export class HostSession {
     }
   }
 
+  private addEntry(port: CharacterPort): string | null {
+    const id = port.get()?.id;
+    if (!id || this.entries.has(id)) return null;
+    const visiblePort = createVisiblePort(port);
+    this.entries.set(id, {
+      id,
+      port,
+      visiblePort,
+      sync: new CharacterSync(
+        visiblePort,
+        (patch) => this.sendToAccess(id, { t: 'patch', c: id, patch }),
+        () => this.onCharacterGone(id),
+      ),
+    });
+    return id;
+  }
+
+  private onCharacterGone(id: string): void {
+    // Removing the only shared character (or the Table board) ends the session; otherwise the others carry on without it.
+    if (this.entries.size <= 1 || id === this.boardId) {
+      this.stop('ended', 'The shared character was removed.');
+      return;
+    }
+    this.removeCharacter(id);
+  }
+
+  private sharedCharacters(ids?: Iterable<string>): SharedCharacterInfo[] {
+    const wanted = ids ? new Set(ids) : null;
+    return [...this.entries.values()]
+      .filter((entry) => !wanted || wanted.has(entry.id))
+      .map((entry) => ({ id: entry.id, name: entry.port.get()?.name || 'Character' }));
+  }
+
+  private startFor(access: ReadonlySet<string>, preferred: string | null): string | null {
+    if (preferred && access.has(preferred) && this.entries.has(preferred)) return preferred;
+    if (access.has(this.startId)) return this.startId;
+    return [...this.entries.keys()].find((id) => access.has(id)) ?? null;
+  }
+
+  /** Tells a guest what they can open now, and where to go if they lost the character they were on or had nothing open. */
+  private sendAccess(guest: Guest, lost?: string, redirectTo?: string | null, gained?: string): void {
+    let redirect: string | null | undefined;
+    if (lost && guest.viewing === lost) {
+      redirect = redirectTo && guest.access.has(redirectTo) ? redirectTo : this.startFor(guest.access, null);
+    } else if (gained && guest.blank) {
+      redirect = gained;
+    }
+    if (redirect !== undefined) {
+      guest.viewing = redirect;
+      guest.blank = redirect === null;
+    }
+    guest.connection.send({
+      t: 'access',
+      characters: this.sharedCharacters(guest.access),
+      ...(redirect !== undefined ? { redirect } : {}),
+    });
+  }
+
+  private announceAccess(): void {
+    this.callbacks.onAccess?.(this.getAccess());
+  }
+
+  private sendToAccess(characterId: string, message: HostMessage, exceptId?: string): void {
+    for (const guest of this.guests.values()) {
+      if (guest.id !== exceptId && guest.access.has(characterId)) guest.connection.send(message);
+    }
+  }
+
   private participants(): Participant[] {
     return [
       { id: 'host', name: this.hostName, isHost: true, color: PARTICIPANT_COLORS[0], role: 'editor' },
@@ -415,15 +604,21 @@ export class HostSession {
   }
 
   /** Shares a timeline entry the host logged. Secret host entries never leave the host. */
-  sendTimeline(entry: TimelineEntry, visibility: 'public' | 'whisper' | 'secret' = 'public'): void {
+  sendTimeline(entry: TimelineEntry, visibility: 'public' | 'whisper' | 'secret' = 'public', characterId?: string): void {
     if (this.stopped || visibility === 'secret') return;
-    this.broadcast({ t: 'timeline', entry: { ...entry, author: this.hostName, authorColor: PARTICIPANT_COLORS[0] } });
+    const message: HostMessage = {
+      t: 'timeline',
+      entry: { ...entry, author: this.hostName, authorColor: PARTICIPANT_COLORS[0] },
+      ...(characterId ? { c: characterId } : {}),
+    };
+    if (characterId && this.entries.has(characterId)) this.sendToAccess(characterId, message);
+    else this.broadcast(message);
   }
 
   /** Shares where the host's own pointer is. */
   sendCursor(at: CursorUpdate): void {
     if (this.stopped) return;
-    if (at && this.port.get()?.sheets.find((sheet) => sheet.id === at.sheetId)?.gmOnly) {
+    if (at && [...this.entries.values()].some((entry) => entry.port.get()?.sheets.find((sheet) => sheet.id === at.sheetId)?.gmOnly)) {
       this.broadcast({ t: 'cursor', id: 'host', at: null });
       return;
     }
@@ -458,7 +653,7 @@ export class HostSession {
 
     connection.onMessage((raw) => {
       const message = parseGuestMessage(raw);
-      if (!message || this.stopped || !this.sync) return;
+      if (!message || this.stopped || !this.started) return;
 
       if (!guest) {
         if (message.t !== 'hello') return;
@@ -474,50 +669,84 @@ export class HostSession {
           connection.close();
           return;
         }
-        // Everything the host did so far is part of the snapshot; later changes reach the guest as patches.
-        this.sync.flush();
-        const character = this.visiblePort.get();
-        if (!character) return;
         const assignedRole: ParticipantRole = message.role === 'spectator' ? 'spectator' : 'editor';
         // Reuse the guest's persistent clientId when available and not already occupied, so tokens & explored fog carry over across sessions.
         const preferredId = message.clientId && !this.guests.has(message.clientId)
           ? message.clientId
           : connection.id;
-        guest = { id: preferredId, name: message.name, color: this.freeColor(), role: assignedRole, connection };
+        const remembered = this.accessMemory.get(preferredId);
+        // Bulk changes also update disconnected guests' memory. Reapplying defaults would undo individual exceptions.
+        const access = new Set(remembered?.access ?? [this.startId, ...this.everyone]);
+        const startId = this.startFor(access, remembered?.viewing ?? null);
+        // Everything the host did so far is part of the snapshot; later changes reach the guest as patches.
+        const startEntry = startId ? this.entries.get(startId) : undefined;
+        startEntry?.sync.flush();
+        const character = startEntry?.visiblePort.get();
+        if (startEntry && !character) return;
+        guest = {
+          id: preferredId,
+          name: message.name,
+          color: this.freeColor(),
+          role: assignedRole,
+          connection,
+          access,
+          viewing: startId,
+          blank: startId === null,
+        };
         this.guests.set(guest.id, guest);
         connection.send({
           t: 'welcome',
           you: guest.id,
           mode: this.mode,
           role: guest.role,
-          character,
+          ...(startId && character ? { characterId: startId, character } : {}),
+          ...(this.boardId ? { boardId: this.boardId } : {}),
+          characters: this.sharedCharacters(access),
           peers: this.participants(),
           statSlots: this.statSlots,
           party: [...this.party.values()],
         });
         this.announcePeers();
+        this.announceAccess();
         return;
       }
 
       if (message.t === 'patch') {
+        const entry = this.entries.get(message.c);
+        if (!entry || !guest.access.has(message.c)) {
+          connection.send({ t: 'ack', n: message.n });
+          return;
+        }
         // Authoritatively block edits from spectators.
         if (guest.role === 'spectator') {
           connection.send({ t: 'ack', n: message.n });
           return;
         }
-        const beforeVisible = this.visiblePort.get();
-        this.sync.applyRemote(message.patch);
-        const afterVisible = this.visiblePort.get();
+        const beforeVisible = entry.visiblePort.get();
+        entry.sync.applyRemote(message.patch);
+        const afterVisible = entry.visiblePort.get();
         connection.send({ t: 'ack', n: message.n });
         const rawApplied = beforeVisible ? applyCharacterPatch(beforeVisible, message.patch) : undefined;
         const authoritativeDiff = rawApplied && afterVisible ? diffCharacters(rawApplied, afterVisible) : null;
         if (authoritativeDiff && beforeVisible && afterVisible) {
           const fullDiff = diffCharacters(beforeVisible, afterVisible);
-          if (fullDiff) this.broadcast({ t: 'patch', patch: fullDiff }, guest.id);
-          connection.send({ t: 'patch', patch: authoritativeDiff });
+          if (fullDiff) this.sendToAccess(message.c, { t: 'patch', c: message.c, patch: fullDiff }, guest.id);
+          connection.send({ t: 'patch', c: message.c, patch: authoritativeDiff });
         } else {
-          this.broadcast({ t: 'patch', patch: message.patch }, guest.id);
+          this.sendToAccess(message.c, { t: 'patch', c: message.c, patch: message.patch }, guest.id);
         }
+      } else if (message.t === 'open') {
+        const entry = this.entries.get(message.c);
+        if (!entry || !guest.access.has(message.c)) return;
+        entry.sync.flush();
+        const character = entry.visiblePort.get();
+        if (character) connection.send({ t: 'character', c: message.c, character });
+      } else if (message.t === 'viewing') {
+        const viewing = message.c !== null && guest.access.has(message.c) ? message.c : null;
+        if (guest.viewing === viewing && !guest.blank) return;
+        guest.viewing = viewing;
+        guest.blank = false;
+        this.announceAccess();
       } else if (message.t === 'cursor') {
         this.broadcast({ t: 'cursor', id: guest.id, at: message.at }, guest.id);
         this.callbacks.onCursor?.(guest.id, message.at);
@@ -529,11 +758,14 @@ export class HostSession {
           authorColor: guest.color,
           ...(isWhisper ? { visibility: 'whisper' } : {}),
         };
+        const characterId = message.c && this.entries.has(message.c) && guest.access.has(message.c) ? message.c : undefined;
         // Whispers go only to the host (GM), never broadcast to other guests.
         if (!isWhisper) {
-          this.broadcast({ t: 'timeline', entry }, guest.id);
+          const outgoing: HostMessage = { t: 'timeline', entry, ...(characterId ? { c: characterId } : {}) };
+          if (characterId) this.sendToAccess(characterId, outgoing, guest.id);
+          else this.broadcast(outgoing, guest.id);
         }
-        this.callbacks.onTimeline?.(entry);
+        this.callbacks.onTimeline?.(entry, characterId);
       } else if (message.t === 'partyState') {
         if (message.snapshot === null) {
           this.party.delete(guest.id);
@@ -549,9 +781,11 @@ export class HostSession {
     connection.onClose(() => {
       if (!guest || this.guests.get(guest.id) !== guest || this.stopped) return;
       this.guests.delete(guest.id);
+      this.accessMemory.set(guest.id, { access: guest.access, viewing: guest.viewing });
       const removedParty = this.party.delete(guest.id);
       if (this.inspectingGuestId === guest.id) this.inspectingGuestId = null;
       this.announcePeers();
+      this.announceAccess();
       if (removedParty) this.announceParty();
     });
   }
@@ -562,26 +796,32 @@ export interface GuestPort extends CharacterPort {
   open(character: Character, options?: { activate?: boolean }): void;
 }
 
-/** A temporary copy of the host's character that sends its edits to the host. */
+/** A temporary copy of each shared character the guest opens, which sends its edits to the host. */
 export class GuestSession {
   private connection: Connection | null = null;
-  private sync: CharacterSync | null = null;
-  private pending: { n: number; patch: Patch }[] = [];
+  private readonly syncs = new Map<string, CharacterSync>();
+  private pending: { n: number; c: string; patch: Patch }[] = [];
   private counter = 0;
   private finished = false;
   private role: ParticipantRole = 'editor';
+  private accessible: SharedCharacterInfo[] = [];
+  /** The character to show once its snapshot arrives. */
+  private wanted: string | null = null;
+  private readonly requested = new Set<string>();
   private readonly requestedRole: ParticipantRole;
   private readonly clientId?: string;
+  private readonly portFor: (characterId: string) => GuestPort;
 
   constructor(
     private readonly transport: Transport,
-    private readonly port: GuestPort,
+    port: GuestPort | ((characterId: string) => GuestPort),
     private readonly guestName: string,
     private readonly callbacks: SessionCallbacks,
     options: GuestSessionOptions = {},
   ) {
     this.requestedRole = options.requestedRole ?? 'editor';
     this.clientId = options.clientId;
+    this.portFor = typeof port === 'function' ? port : () => port;
   }
 
   /** Resolves once the host has sent the character; rejects if the host cannot be reached or refuses. */
@@ -606,7 +846,7 @@ export class GuestSession {
             welcomed = true;
             clearTimeout(timeout);
             try {
-              this.welcome(message.character, message.peers, message.you, message.mode, message.role, message.statSlots, message.party);
+              this.welcome(message.characterId, message.character, message.characters, message.peers, message.you, message.mode, message.role, message.statSlots, message.party, message.boardId);
             } catch (error) {
               // Without this the join would neither resolve nor reject and stay on "connecting" forever.
               reject(new SessionError(error instanceof Error ? error.message : 'Could not open the shared character.', 'unknown', 'welcome_failed'));
@@ -621,7 +861,13 @@ export class GuestSession {
             this.fail(connection);
             break;
           case 'patch':
-            this.sync?.applyRemote(message.patch, this.pending.map((entry) => entry.patch));
+            this.syncs.get(message.c)?.applyRemote(message.patch, this.pending.filter((entry) => entry.c === message.c).map((entry) => entry.patch));
+            break;
+          case 'character':
+            this.receiveCharacter(message.c, message.character);
+            break;
+          case 'access':
+            this.updateAccess(message.characters, message.redirect);
             break;
           case 'ack':
             this.pending = this.pending.filter((entry) => entry.n > message.n);
@@ -633,7 +879,7 @@ export class GuestSession {
             this.role = message.role;
             if (message.role === 'spectator') {
               this.pending = [];
-              this.sync?.resetBaseline();
+              for (const sync of this.syncs.values()) sync.resetBaseline();
             }
             this.callbacks.onRoleChanged?.(message.role);
             break;
@@ -641,7 +887,7 @@ export class GuestSession {
             this.callbacks.onCursor?.(message.id, message.at);
             break;
           case 'timeline':
-            this.callbacks.onTimeline?.(message.entry);
+            this.callbacks.onTimeline?.(message.entry, message.c);
             break;
           case 'party':
             this.callbacks.onParty?.(message.members);
@@ -676,22 +922,46 @@ export class GuestSession {
     });
   }
 
-  /** Leaves the session; the local copy stays until the caller removes it. */
+  /** Leaves the session; the local copies stay until the caller removes them. */
   leave(): void {
     this.finished = true;
-    this.sync?.stop();
+    this.stopSyncs();
     this.connection?.close();
     this.connection = null;
   }
 
+  /** Opens a shared character, optionally restoring its sync in the background. */
+  openCharacter(characterId: string, { activate = true } = {}): void {
+    if (this.finished || !this.accessible.some((entry) => entry.id === characterId)) return;
+    if (this.syncs.has(characterId)) {
+      if (!activate) return;
+      this.wanted = null;
+      this.callbacks.onNavigate?.(characterId);
+      this.reportViewing(characterId);
+      return;
+    }
+    if (activate) this.wanted = characterId;
+    if (!this.requested.has(characterId)) {
+      this.requested.add(characterId);
+      this.connection?.send({ t: 'open', c: characterId });
+    }
+  }
+
+  /** Tells the host which shared character this guest is looking at (`null` for none). */
+  reportViewing(characterId: string | null): void {
+    if (!this.finished) this.connection?.send({ t: 'viewing', c: characterId });
+  }
+
   /** Shares a timeline entry this guest logged (public or whisper to GM). */
-  sendTimeline(entry: TimelineEntry, visibility: SharedTimelineVisibility = 'public'): void {
-    if (!this.finished && this.sync) this.connection?.send({ t: 'timeline', entry, visibility });
+  sendTimeline(entry: TimelineEntry, visibility: SharedTimelineVisibility = 'public', characterId?: string): void {
+    if (!this.finished && this.syncs.size > 0) {
+      this.connection?.send({ t: 'timeline', entry, visibility, ...(characterId ? { c: characterId } : {}) });
+    }
   }
 
   /** Shares where this guest's pointer is. */
   sendCursor(at: CursorUpdate): void {
-    if (!this.finished && this.sync) this.connection?.send({ t: 'cursor', at });
+    if (!this.finished && this.syncs.size > 0) this.connection?.send({ t: 'cursor', at });
   }
 
   /** Sends this guest's compact party snapshot in Table mode. */
@@ -705,34 +975,98 @@ export class GuestSession {
   }
 
   private welcome(
-    character: Character,
+    characterId: string | undefined,
+    character: Character | undefined,
+    characters: SharedCharacterInfo[],
     peers: Participant[],
     you: string,
     mode: SessionMode,
     role: ParticipantRole,
     statSlots: PartyStatSlot[],
     party: PartyMemberSnapshot[],
+    boardId?: string,
   ): void {
-    this.sync?.stop();
+    this.stopSyncs();
     this.pending = [];
     this.role = role;
-    this.port.open(character, { activate: true });
-    this.sync = new CharacterSync(
-      this.port,
-      (patch) => {
-        if (this.role === 'spectator') return;
-        const n = ++this.counter;
-        this.pending.push({ n, patch });
-        this.connection?.send({ t: 'patch', n, patch });
-      },
-      () => this.leaveAndReport('ended', 'You left the shared character.'),
-    );
-    this.sync.start();
+    this.accessible = characters;
+    if (characterId && character) this.loadCharacter(characterId, character, true);
     this.callbacks.onIdentity?.(you);
-    this.callbacks.onSessionConfig?.({ mode, role, statSlots });
+    this.callbacks.onSessionConfig?.({ mode, role, statSlots, ...(boardId ? { boardId } : {}) });
+    this.callbacks.onCharacters?.(characters);
+    if (!characterId) this.callbacks.onNavigate?.(null);
     this.callbacks.onParticipants(peers);
     this.callbacks.onParty?.(party);
     this.callbacks.onStatus('active');
+  }
+
+  private loadCharacter(characterId: string, character: Character, activate: boolean): void {
+    this.syncs.get(characterId)?.stop();
+    const port = this.portFor(characterId);
+    port.open(character, { activate });
+    const sync = new CharacterSync(
+      port,
+      (patch) => {
+        if (this.role === 'spectator') return;
+        const n = ++this.counter;
+        this.pending.push({ n, c: characterId, patch });
+        this.connection?.send({ t: 'patch', n, c: characterId, patch });
+      },
+      () => this.onCopyGone(characterId),
+    );
+    sync.start();
+    this.syncs.set(characterId, sync);
+    if (activate) this.reportViewing(characterId);
+  }
+
+  private receiveCharacter(characterId: string, character: Character): void {
+    this.requested.delete(characterId);
+    if (!this.accessible.some((entry) => entry.id === characterId)) return;
+    const show = this.wanted === characterId;
+    this.loadCharacter(characterId, character, show);
+    if (show) {
+      this.wanted = null;
+      this.callbacks.onNavigate?.(characterId);
+    }
+  }
+
+  private updateAccess(characters: SharedCharacterInfo[], redirect: string | null | undefined): void {
+    this.accessible = characters;
+    const ids = new Set(characters.map((entry) => entry.id));
+    // Copies of characters this guest can no longer open are dropped, so the host's later edits cannot reach them.
+    for (const [id, sync] of this.syncs) {
+      if (ids.has(id)) continue;
+      sync.stop();
+      this.syncs.delete(id);
+      this.pending = this.pending.filter((entry) => entry.c !== id);
+      this.callbacks.onCharacterClosed?.(id);
+    }
+    for (const id of [...this.requested]) {
+      if (!ids.has(id)) this.requested.delete(id);
+    }
+    if (this.wanted && !ids.has(this.wanted)) this.wanted = null;
+    this.callbacks.onCharacters?.(characters);
+    if (redirect === undefined) return;
+    if (redirect === null) {
+      this.wanted = null;
+      this.callbacks.onNavigate?.(null);
+    } else {
+      this.openCharacter(redirect);
+    }
+  }
+
+  /** A local copy vanished (for example the player left to the menu); the session ends once none are left. */
+  private onCopyGone(characterId: string): void {
+    this.syncs.get(characterId)?.stop();
+    this.syncs.delete(characterId);
+    this.pending = this.pending.filter((entry) => entry.c !== characterId);
+    this.callbacks.onCharacterClosed?.(characterId);
+    if (this.syncs.size === 0) this.leaveAndReport('ended', 'You left the shared character.');
+  }
+
+  private stopSyncs(): void {
+    for (const sync of this.syncs.values()) sync.stop();
+    this.syncs.clear();
   }
 
   private leaveAndReport(status: SessionStatus, detail: string): void {
@@ -746,7 +1080,7 @@ export class GuestSession {
   private finish(status: SessionStatus, detail: string): void {
     if (this.finished) return;
     this.finished = true;
-    this.sync?.stop();
+    this.stopSyncs();
     this.connection?.close();
     this.connection = null;
     this.callbacks.onStatus(status, detail);
@@ -756,7 +1090,7 @@ export class GuestSession {
 
   private fail(connection: Connection): void {
     this.finished = true;
-    this.sync?.stop();
+    this.stopSyncs();
     connection.close();
     this.connection = null;
   }

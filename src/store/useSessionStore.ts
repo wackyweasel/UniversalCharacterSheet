@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Character } from '../types';
-import { GuestSession, HostSession, type SessionStatus } from '../collab/session';
-import { isSessionId, peerTransport } from '../collab/peerTransport';
+import { GuestSession, HostSession, type AccessState, type GuestPort, type SessionStatus } from '../collab/session';
+import { generateSessionId, isSessionId, peerTransport } from '../collab/peerTransport';
 import {
   cleanName,
   SessionError,
@@ -10,6 +10,7 @@ import {
   type Participant,
   type ParticipantRole,
   type SessionMode,
+  type SharedCharacterInfo,
   type SharedTimelineEntry,
 } from '../collab/protocol';
 import {
@@ -29,6 +30,7 @@ import { setLiveTimelineBridge, useTimelineStore, type TimelineVisibility } from
 import { useTelemetryStore } from './useTelemetryStore';
 
 const NAME_STORAGE_KEY = 'ucs:sessionName';
+const HOST_SESSION_ID_STORAGE_KEY = 'ucs:hostSessionId';
 const CLIENT_ID_STORAGE_KEY = 'ucs:sessionClientId';
 const PLAYER_PREFS_STORAGE_KEY = 'ucs:playerTablePrefs:v1';
 const LAST_PLAYER_CHAR_STORAGE_KEY = 'ucs:lastPlayerCharacterId';
@@ -180,13 +182,25 @@ interface SessionState {
   hostId: string | null;
   link: string | null;
   spectatorLink: string | null;
+  /** Whether the current invite link is this browser's reusable one (false if another tab held it). */
+  linkReusable: boolean;
   participants: Participant[];
   /** This tab's own participant id. */
   selfId: string | null;
   /** Where the other participants' pointers are, by participant id. */
   cursors: Cursors;
-  /** The shared Table / Co-Edit character id in `useStore`. */
+  /** The shared Table / Co-Edit character id in `useStore`: the one new guests start on (host) or the one open (guest). */
   characterId: string | null;
+  /** In Table mode, the local id of the shared board (the host's own character, or the guest's copy of it). */
+  boardCharacterId: string | null;
+  /** Every shared character's id in `useStore` (the host's own, or this guest's local copies). */
+  sharedCharacterIds: string[];
+  /** Host: who can open which shared character, and where each guest is. */
+  access: AccessState | null;
+  /** Guest: the shared characters the host lets this player open. */
+  guestCharacters: SharedCharacterInfo[];
+  /** Guest: no shared character is open (none is accessible, or the next one is still loading). */
+  noCharacter: boolean;
   /** In Table Mode, the guest's own local character id that publishes live stats and rolls. */
   playerCharacterId: string | null;
   statSlots: PartyStatSlot[];
@@ -214,7 +228,16 @@ interface SessionState {
   openDialog: () => void;
   closeDialog: () => void;
   setPendingJoinId: (hostId: string | null, requestedRole?: ParticipantRole) => void;
-  startHosting: (characterId: string, options?: { mode?: SessionMode; statSlots?: PartyStatSlot[] }) => Promise<void>;
+  startHosting: (characterId: string, options?: { mode?: SessionMode; statSlots?: PartyStatSlot[]; characterIds?: string[] }) => Promise<void>;
+  /** Host: shares another character (guests need access to open it). */
+  addSharedCharacter: (characterId: string) => void;
+  /** Host: stops sharing a character; guests on it go to `redirectTo` when they can open it. */
+  removeSharedCharacter: (characterId: string, redirectTo?: string | null) => void;
+  setStartCharacter: (characterId: string) => void;
+  /** Host: gives one guest (or everyone, including later joiners) access to a character, or takes it away. */
+  setCharacterAccess: (target: string | 'all', characterId: string, allowed: boolean, redirectTo?: string | null) => void;
+  /** Guest: shows a shared character the host gave access to. */
+  openSharedCharacter: (hostCharacterId: string) => void;
   joinSession: (
     hostId: string,
     options?: {
@@ -225,6 +248,8 @@ interface SessionState {
     },
   ) => Promise<void>;
   leaveSession: () => void;
+  /** Ends the session and restarts it with a brand-new invite link; guests of the old link are disconnected. */
+  renewInviteLink: () => Promise<void>;
   saveGuestCopy: () => boolean;
   /** Shares this tab's pointer position with the other participants. */
   sendCursor: (at: CursorUpdate) => void;
@@ -246,6 +271,42 @@ let hostSession: HostSession | null = null;
 let guestSession: GuestSession | null = null;
 let guestCharacterId: string | null = null;
 let guestHostId: string | null = null;
+/** The host's id of the Table board, which this guest always has a copy of in Table mode. */
+let guestBoardHostId: string | null = null;
+/** This guest's local copy of each shared character, by the host's character id. */
+const guestLocalIds = new Map<string, string>();
+
+/** What the guest's local copies mean for the session state. */
+function guestSharedState(): { sharedCharacterIds: string[]; boardCharacterId: string | null } {
+  return {
+    sharedCharacterIds: [...guestLocalIds.values()],
+    boardCharacterId: guestBoardHostId ? guestLocalIds.get(guestBoardHostId) ?? null : null,
+  };
+}
+
+/** The host's id for a shared character this guest has a local copy of. */
+export function hostCharacterIdOf(localId: string | null): string | undefined {
+  if (!localId) return undefined;
+  for (const [hostCharacterId, id] of guestLocalIds) {
+    if (id === localId) return hostCharacterId;
+  }
+  return undefined;
+}
+
+/** Save the visible shared character, or the table board when viewing a personal sheet. */
+export function guestCopyId(state: SessionState, activeId: string | null): string | null {
+  return activeId && state.sharedCharacterIds.includes(activeId) ? activeId : state.boardCharacterId;
+}
+
+/** Drops a guest's local copy of a shared character. */
+function discardLocalCopy(localId: string): void {
+  useTimelineStore.getState().clearEvents(localId);
+  useStore.setState((state) => ({
+    characters: state.characters.filter((character) => character.id !== localId),
+    transientCharacterIds: state.transientCharacterIds.filter((id) => id !== localId),
+    activeCharacterId: state.activeCharacterId === localId ? null : state.activeCharacterId,
+  }));
+}
 let hostStartedAt = 0;
 let hostPeakGuests = 0;
 let guestActiveAt: number | null = null;
@@ -257,6 +318,19 @@ let gmInspectStreaming = false;
 let feedCounter = 0;
 const portraitThumbCache = new Map<string, string | null>();
 const portraitThumbPending = new Set<string>();
+
+/** The id this browser hosts with, so the invite link is the same every time until it is regenerated. */
+function readStableHostId(renew = false): string {
+  try {
+    const existing = localStorage.getItem(HOST_SESSION_ID_STORAGE_KEY);
+    if (!renew && existing && isSessionId(existing)) return existing;
+    const created = generateSessionId();
+    localStorage.setItem(HOST_SESSION_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return generateSessionId();
+  }
+}
 
 function readStoredName(): string {
   try {
@@ -314,6 +388,25 @@ function createStorePort(getId: () => string | null): CharacterPort {
     },
     subscribe: (listener) => subscribeToCharacter(getId, listener),
   };
+}
+
+let viewingUnsubscribe: (() => void) | null = null;
+
+/** Keeps the host told which shared character this guest is on, wherever they navigate from. */
+function startViewingReports(): void {
+  viewingUnsubscribe?.();
+  viewingUnsubscribe = useStore.subscribe((state, previous) => {
+    if (state.activeCharacterId === previous.activeCharacterId) return;
+    const { role, phase, noCharacter } = useSessionStore.getState();
+    // A blank screen is the host's doing; reporting it as "on my own sheet" would hide it from them.
+    if (role !== 'guest' || phase !== 'active' || noCharacter) return;
+    guestSession?.reportViewing(hostCharacterIdOf(state.activeCharacterId) ?? null);
+  });
+}
+
+function stopViewingReports(): void {
+  viewingUnsubscribe?.();
+  viewingUnsubscribe = null;
 }
 
 function stopPlayerPublisher(): void {
@@ -414,10 +507,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   hostId: null,
   link: null,
   spectatorLink: null,
+  linkReusable: true,
   participants: [],
   selfId: null,
   cursors: {},
   characterId: null,
+  boardCharacterId: null,
+  sharedCharacterIds: [],
+  access: null,
+  guestCharacters: [],
+  noCharacter: false,
   playerCharacterId: null,
   statSlots: DEFAULT_PARTY_STAT_SLOTS,
   playerStatMapping: {},
@@ -464,6 +563,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
 
     installPageHide();
+    const stableId = readStableHostId();
+    const extraIds = [...new Set(options?.characterIds ?? [])]
+      .filter((id) => id !== characterId && findCharacter(id) && !useStore.getState().transientCharacterIds.includes(id));
     set({
       role: 'host',
       sessionMode: mode,
@@ -471,6 +573,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       locked: false,
       phase: 'starting',
       characterId,
+      boardCharacterId: mode === 'table' ? characterId : null,
+      sharedCharacterIds: [characterId, ...extraIds],
+      access: null,
+      guestCharacters: [],
+      noCharacter: false,
       playerCharacterId: null,
       statSlots,
       partyMembers: [],
@@ -500,12 +607,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             inspectedMember: keepInspected,
           });
         },
+        onAccess: (access) => {
+          if (hostSession !== session) return;
+          set({
+            access,
+            characterId: access.startId || get().characterId,
+            boardCharacterId: access.boardId ?? null,
+            sharedCharacterIds: access.characters.map((entry) => entry.id),
+          });
+        },
         onCursor: (id, at) => {
           if (hostSession === session) set({ cursors: withCursor(get().cursors, id, at) });
         },
-        onTimeline: (entry) => {
+        onTimeline: (entry, entryCharacterId) => {
           if (hostSession !== session) return;
-          addRemoteTimelineEntry(characterId, entry);
+          const target = entryCharacterId ?? get().characterId ?? characterId;
+          addRemoteTimelineEntry(target, entry);
           pushFeedEntry(entry);
         },
         onParty: (partyMembers) => {
@@ -536,6 +653,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
               link: null,
               spectatorLink: null,
               characterId: null,
+              boardCharacterId: null,
+              sharedCharacterIds: [],
+              access: null,
               participants: [],
               partyMembers: [],
               inspectedMember: null,
@@ -549,8 +669,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           }
         },
       },
-      { mode, statSlots },
+      { mode, statSlots, sessionId: stableId },
     );
+    for (const id of extraIds) session.addCharacter(createStorePort(() => id));
     hostSession = session;
     try {
       const hostId = await session.start();
@@ -563,6 +684,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         hostId,
         link: buildJoinLink(hostId, 'editor'),
         spectatorLink: buildJoinLink(hostId, 'spectator'),
+        linkReusable: hostId === stableId,
       });
     } catch (error) {
       if (hostSession === session) hostSession = null;
@@ -605,8 +727,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       writePlayerTablePrefs(initialPlayerCharId, { shareSheetWithGm });
     }
 
-    // Reconnecting to the same host keeps the local copy instead of opening a new one.
+    // Reconnecting to the same host keeps the local copies instead of opening new ones.
     const reuseId = guestHostId === hostId ? guestCharacterId : null;
+    if (guestHostId !== hostId) {
+      guestLocalIds.clear();
+      guestBoardHostId = null;
+      useStore.getState().cleanupTransientCharacters();
+    }
     guestHostId = hostId;
     guestCharacterId = reuseId;
     set({
@@ -617,6 +744,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       link: null,
       spectatorLink: null,
       characterId: reuseId,
+      ...guestSharedState(),
+      access: null,
+      guestCharacters: [],
+      noCharacter: false,
       playerCharacterId: initialPlayerCharId,
       playerStatMapping: initialMapping,
       playerAutoFieldOverrides: initialOverrides,
@@ -632,20 +763,72 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       pendingJoinRole: 'editor',
     });
 
-    const port = {
-      ...createStorePort(() => guestCharacterId),
-      open: (character: Character) => {
-        guestCharacterId = useStore.getState()._openSharedCharacter(character, guestCharacterId);
-        set({ characterId: guestCharacterId });
+    const portFor = (hostCharacterId: string): GuestPort => ({
+      ...createStorePort(() => guestLocalIds.get(hostCharacterId) ?? null),
+      open: (character, openOptions) => {
+        const activate = openOptions?.activate !== false;
+        const local = useStore.getState()._openSharedCharacter(character, guestLocalIds.get(hostCharacterId) ?? null, {
+          keepOthers: guestLocalIds.size > 0,
+          activate,
+        });
+        guestLocalIds.set(hostCharacterId, local);
+        if (activate || !guestCharacterId) guestCharacterId = local;
+        set({
+          ...guestSharedState(),
+          ...(activate ? { characterId: local, noCharacter: false } : {}),
+        });
       },
-    };
+    });
     const session = new GuestSession(
       peerTransport,
-      port,
+      portFor,
       get().displayName,
       {
-        onSessionConfig: ({ mode, role, statSlots }) => {
+        onCharacters: (characters) => {
           if (guestSession !== session) return;
+          const listed = new Set(characters.map((entry) => entry.id));
+          // Copies left over from an earlier session of this host that are no longer shared with this player.
+          for (const [hostCharacterId, local] of [...guestLocalIds]) {
+            if (listed.has(hostCharacterId)) continue;
+            guestLocalIds.delete(hostCharacterId);
+            if (guestCharacterId === local) guestCharacterId = null;
+            discardLocalCopy(local);
+          }
+          set({ guestCharacters: characters, ...guestSharedState() });
+        },
+        onNavigate: (hostCharacterId) => {
+          if (guestSession !== session) return;
+          const local = hostCharacterId ? guestLocalIds.get(hostCharacterId) : undefined;
+          if (local && findCharacter(local)) {
+            guestCharacterId = local;
+            set({ characterId: local, noCharacter: false });
+            useStore.getState().selectCharacter(local);
+          } else if (hostCharacterId === null) {
+            guestCharacterId = null;
+            // Flag the blank screen first so the navigation is not reported back as "on my own sheet".
+            set({ characterId: null, noCharacter: true });
+            useStore.setState({ activeCharacterId: null });
+          }
+        },
+        onCharacterClosed: (hostCharacterId) => {
+          if (guestSession !== session) return;
+          const local = guestLocalIds.get(hostCharacterId);
+          guestLocalIds.delete(hostCharacterId);
+          if (!local) return;
+          const wasActive = useStore.getState().activeCharacterId === local;
+          if (guestCharacterId === local) guestCharacterId = null;
+          // The screen stays blank until the host's next character arrives.
+          if (wasActive) set({ characterId: null, noCharacter: true });
+          discardLocalCopy(local);
+          set(guestSharedState());
+        },
+        onSessionConfig: ({ mode, role, statSlots, boardId }) => {
+          if (guestSession !== session) return;
+          guestBoardHostId = boardId ?? null;
+          // Reconnect only supplies one snapshot. Refresh retained copies and the board without changing the current view.
+          const restoreIds = new Set(guestLocalIds.keys());
+          if (boardId) restoreIds.add(boardId);
+          for (const id of restoreIds) session.openCharacter(id, { activate: false });
           const playerChar = findCharacter(get().playerCharacterId);
           const existingMapping = get().playerStatMapping;
           let mapping: PartyStatMapping = {};
@@ -657,7 +840,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
               if (existingMapping[slot.id]) mapping[slot.id] = existingMapping[slot.id];
             }
           }
-          set({ sessionMode: mode, selfRole: role, statSlots, playerStatMapping: mapping });
+          set({ sessionMode: mode, selfRole: role, statSlots, playerStatMapping: mapping, ...guestSharedState() });
           if (mode === 'table') {
             setTimeout(() => startPlayerPublisher(), 0);
           }
@@ -671,9 +854,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         onCursor: (id, at) => {
           if (guestSession === session) set({ cursors: withCursor(get().cursors, id, at) });
         },
-        onTimeline: (entry) => {
+        onTimeline: (entry, entryCharacterId) => {
           if (guestSession !== session) return;
-          if (guestCharacterId) addRemoteTimelineEntry(guestCharacterId, entry);
+          const local = entryCharacterId ? guestLocalIds.get(entryCharacterId) : get().boardCharacterId ?? guestCharacterId;
+          if (local) addRemoteTimelineEntry(local, entry);
           pushFeedEntry(entry);
         },
         onParty: (partyMembers) => {
@@ -712,6 +896,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             track('live_session_joined', { participants: get().participants.length, reconnected: reuseId !== null, mode: get().sessionMode });
           } else if (status !== 'active') {
             stopPlayerPublisher();
+            stopViewingReports();
             endGuestTracking(findCharacter(guestCharacterId) ? (status === 'ended' ? 'host_ended' : 'connection_lost') : 'left');
           }
           // After the host ends the session or the connection drops, the copy stays on screen.
@@ -720,11 +905,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             guestSession = null;
             guestCharacterId = null;
             guestHostId = null;
+            guestBoardHostId = null;
+            guestLocalIds.clear();
             set({
               role: 'none',
               phase: 'idle',
               hostId: null,
               characterId: null,
+              boardCharacterId: null,
+              sharedCharacterIds: [],
+              guestCharacters: [],
+              noCharacter: false,
               participants: [],
               partyMembers: [],
               selfId: null,
@@ -739,18 +930,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       { requestedRole, clientId: getOrCreateClientId() },
     );
     guestSession = session;
+    startViewingReports();
     try {
       await session.join(hostId);
     } catch (error) {
       if (guestSession !== session) return;
       guestSession = null;
       stopPlayerPublisher();
+      stopViewingReports();
       session.leave();
       track('live_session_failed', failureMetadata('join', error));
       const hadCopy = findCharacter(guestCharacterId) !== undefined;
       if (!hadCopy) {
         guestCharacterId = null;
         guestHostId = null;
+        guestBoardHostId = null;
+        guestLocalIds.clear();
       }
       set({
         role: hadCopy ? 'guest' : 'none',
@@ -766,6 +961,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   leaveSession: () => {
     const { role, playerCharacterId } = get();
     stopPlayerPublisher();
+    stopViewingReports();
     if (role === 'host') {
       hostSession?.stop();
       hostSession = null;
@@ -775,6 +971,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       guestSession = null;
       guestCharacterId = null;
       guestHostId = null;
+      guestBoardHostId = null;
+      guestLocalIds.clear();
       useStore.getState().cleanupTransientCharacters();
       if (playerCharacterId && findCharacter(playerCharacterId)) {
         useStore.getState().selectCharacter(playerCharacterId);
@@ -788,6 +986,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       link: null,
       spectatorLink: null,
       characterId: null,
+      boardCharacterId: null,
+      sharedCharacterIds: [],
+      access: null,
+      guestCharacters: [],
+      noCharacter: false,
       playerCharacterId: null,
       participants: [],
       partyMembers: [],
@@ -801,11 +1004,47 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     });
   },
 
+  renewInviteLink: async () => {
+    const { role, characterId, sessionMode, statSlots, sharedCharacterIds } = get();
+    if (role !== 'host' || !characterId) return;
+    hostSession?.stop();
+    readStableHostId(true);
+    await get().startHosting(characterId, { mode: sessionMode, statSlots, characterIds: sharedCharacterIds });
+  },
+
+  addSharedCharacter: (characterId) => {
+    const { role } = get();
+    if (role !== 'host' || !hostSession) return;
+    if (!findCharacter(characterId) || useStore.getState().transientCharacterIds.includes(characterId)) return;
+    hostSession.addCharacter(createStorePort(() => characterId));
+  },
+
+  removeSharedCharacter: (characterId, redirectTo) => {
+    if (get().role !== 'host') return;
+    hostSession?.removeCharacter(characterId, redirectTo);
+  },
+
+  setStartCharacter: (characterId) => {
+    if (get().role !== 'host') return;
+    hostSession?.setStartCharacter(characterId);
+  },
+
+  setCharacterAccess: (target, characterId, allowed, redirectTo) => {
+    if (get().role !== 'host') return;
+    hostSession?.setAccess(target, characterId, allowed, redirectTo);
+  },
+
+  openSharedCharacter: (hostCharacterId) => {
+    if (get().role !== 'guest') return;
+    guestSession?.openCharacter(hostCharacterId);
+  },
+
   sendCursor: (at) => {
-    const { phase, role, characterId } = get();
+    const { phase, role, sharedCharacterIds } = get();
     if (phase !== 'active') return;
-    // Only share cursors when viewing the shared Table/Co-Edit character.
-    if (useStore.getState().activeCharacterId !== characterId) {
+    // Only share cursors when viewing a shared Table/Co-Edit character.
+    const activeId = useStore.getState().activeCharacterId;
+    if (!activeId || !sharedCharacterIds.includes(activeId)) {
       if (role === 'host') hostSession?.sendCursor(null);
       else guestSession?.sendCursor(null);
       return;
@@ -815,7 +1054,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   saveGuestCopy: () => {
-    const character = findCharacter(get().characterId);
+    const character = findCharacter(guestCopyId(get(), useStore.getState().activeCharacterId));
     if (!character || get().role !== 'guest') return false;
     useStore.getState().importCharacter(character, 'unknown');
     track('live_session_copy_saved');
@@ -905,19 +1144,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setPendingTokenPlacement: (pending) => set({ pendingTokenPlacement: pending }),
 
   switchTableView: (view) => {
-    const { characterId, playerCharacterId } = get();
-    const target = view === 'table' ? characterId : playerCharacterId;
-    if (target && findCharacter(target)) {
-      useStore.getState().selectCharacter(target);
+    const { phase, boardCharacterId, playerCharacterId } = get();
+    if (view === 'table' && phase === 'active' && guestBoardHostId) {
+      get().openSharedCharacter(guestBoardHostId);
+    } else {
+      const target = view === 'table' ? boardCharacterId : playerCharacterId;
+      if (target && findCharacter(target)) useStore.getState().selectCharacter(target);
     }
   },
 }));
 
 setLiveTimelineBridge({
   authorFor: (characterId) => {
-    const { phase, role, sessionMode, characterId: sharedId, playerCharacterId, participants, selfId, whisperMode } = useSessionStore.getState();
+    const { phase, role, sessionMode, sharedCharacterIds, playerCharacterId, participants, selfId, whisperMode } = useSessionStore.getState();
     if (phase !== 'active') return null;
-    const isShared = characterId === sharedId;
+    const isShared = sharedCharacterIds.includes(characterId);
     const isPlayerInTable = sessionMode === 'table' && role === 'guest' && characterId === playerCharacterId;
     if (!isShared && !isPlayerInTable) return null;
     const self = participants.find((participant) => participant.id === selfId);
@@ -932,7 +1173,7 @@ setLiveTimelineBridge({
     };
   },
   publish: (characterId, entry, visibility) => {
-    const { role, sessionMode, characterId: sharedId, playerCharacterId } = useSessionStore.getState();
+    const { role, sessionMode, boardCharacterId: sharedId, playerCharacterId } = useSessionStore.getState();
     // In Table Mode, also mirror a guest's own-character roll/event onto their local Table copy's timeline.
     if (sessionMode === 'table' && role === 'guest' && characterId === playerCharacterId && sharedId) {
       const self = useSessionStore.getState().participants.find((p) => p.id === useSessionStore.getState().selfId);
@@ -946,9 +1187,9 @@ setLiveTimelineBridge({
       }
     }
     if (role === 'host') {
-      hostSession?.sendTimeline(entry, visibility ?? 'public');
+      hostSession?.sendTimeline(entry, visibility ?? 'public', characterId);
     } else {
-      guestSession?.sendTimeline(entry, visibility === 'whisper' ? 'whisper' : 'public');
+      guestSession?.sendTimeline(entry, visibility === 'whisper' ? 'whisper' : 'public', hostCharacterIdOf(characterId));
     }
   },
 });

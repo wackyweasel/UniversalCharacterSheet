@@ -45,7 +45,7 @@ export function ItemIconPicker({ value, onSelect, onClear, onClose }: ItemIconPi
   return createPortal(
     <div
       data-touch-camera-ignore="true"
-      className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/55 p-2"
+      className="fixed inset-0 z-[11100] flex items-center justify-center bg-black/55 p-2"
       onClick={(event) => {
         event.stopPropagation();
         onClose();

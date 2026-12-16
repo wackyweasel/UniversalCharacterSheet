@@ -60,7 +60,7 @@ export default function TimelineToasts() {
   const events = useCurrentCharacterEvents();
   const liveFeed = useSessionStore((s) => s.liveFeed);
   const sessionPhase = useSessionStore((s) => s.phase);
-  const sharedCharacterId = useSessionStore((s) => s.characterId);
+  const sharedCharacterIds = useSessionStore((s) => s.sharedCharacterIds);
   const [toasts, setToasts] = useState<TimelineEvent[]>([]);
   const seenRef = useRef<{ characterId: string | null; ids: Set<string> }>({
     characterId: activeCharacterId,
@@ -95,11 +95,11 @@ export default function TimelineToasts() {
     const now = Date.now();
     const fresh = liveFeed.filter((entry) => !seenFeedRef.current.has(entry.id));
     fresh.forEach((entry) => seenFeedRef.current.add(entry.id));
-    if (sessionPhase !== 'active' || activeCharacterId === sharedCharacterId || fresh.length === 0) return;
+    if (sessionPhase !== 'active' || (activeCharacterId !== null && sharedCharacterIds.includes(activeCharacterId)) || fresh.length === 0) return;
     const recent = fresh.filter((entry) => now - entry.timestamp < FRESH_MS);
     if (recent.length === 0) return;
     setToasts((current) => [...current, ...recent].slice(-MAX_VISIBLE));
-  }, [liveFeed, sessionPhase, activeCharacterId, sharedCharacterId]);
+  }, [liveFeed, sessionPhase, activeCharacterId, sharedCharacterIds]);
 
   useEffect(() => {
     if (!enabled && sessionPhase !== 'active') setToasts([]);

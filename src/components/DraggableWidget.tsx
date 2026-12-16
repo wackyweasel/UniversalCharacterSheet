@@ -726,7 +726,7 @@ function DraggableWidget({ widget, scale, isSearchTarget = false }: Props) {
 
   const sessionRole = useSessionStore((state) => state.role);
   const sessionMode = useSessionStore((state) => state.sessionMode);
-  const sessionCharacterId = useSessionStore((state) => state.characterId);
+  const sessionCharacterId = useSessionStore((state) => state.boardCharacterId);
   const activeCharacterId = useStore((state) => state.activeCharacterId);
   const isGuestOnTableBoard = sessionRole === 'guest' && sessionMode === 'table' && sessionCharacterId === activeCharacterId;
 

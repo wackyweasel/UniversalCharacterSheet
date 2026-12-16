@@ -402,7 +402,7 @@ interface StoreState {
   // Replace character state (used by undo/redo)
   _replaceCharacter: (characterId: string, character: Character) => void;
   // Live sessions: show a shared character as a temporary copy, and store changes made by other participants.
-  _openSharedCharacter: (character: Character, existingId?: string | null) => string;
+  _openSharedCharacter: (character: Character, existingId?: string | null, options?: { keepOthers?: boolean; activate?: boolean }) => string;
   _applyRemoteCharacter: (characterId: string, character: Character) => void;
   _replaceWorkspaceState: (state: {
     characters: Character[];
@@ -3530,29 +3530,36 @@ export const useStore = create<StoreState>((rawSet, get) => {
       characters: state.characters.map(c => c.id === characterId ? migrateCharacter(character) : c)
     })),
 
-    _openSharedCharacter: (character, existingId) => {
+    _openSharedCharacter: (character, existingId, options) => {
       const state = get();
       const reuse = existingId && state.transientCharacterIds.includes(existingId) ? existingId : null;
       const id = reuse ?? uuidv4();
+      const activate = options?.activate !== false;
       const shared = migrateCharacter({ ...character, id });
       withEventsSuppressed(() => {
         if (reuse) {
           useUndoStore.getState().clearHistory(id);
           rawSet((latest) => ({
             characters: latest.characters.map((entry) => entry.id === id ? { ...shared, activeSheetId: shared.sheets.some((sheet) => sheet.id === entry.activeSheetId) ? entry.activeSheetId : shared.activeSheetId } : entry),
+            ...(activate && latest.activeCharacterId !== id ? { activeCharacterId: id, editingWidgetId: null, selectedWidgetId: null, selectedWidgetSource: null } : {}),
           }));
           return;
         }
-        state.transientCharacterIds.forEach((transientId) => useTimelineStore.getState().clearEvents(transientId));
-        const transientIds = new Set(state.transientCharacterIds);
+        // Several shared characters can be open at once; otherwise a new one replaces the previous copy.
+        const dropped = options?.keepOthers ? new Set<string>() : new Set(state.transientCharacterIds);
+        dropped.forEach((transientId) => useTimelineStore.getState().clearEvents(transientId));
         rawSet((latest) => ({
-          characters: [...latest.characters.filter((entry) => !transientIds.has(entry.id)), shared],
-          transientCharacterIds: [id],
-          activeCharacterId: id,
-          mode: latest.mode === 'vertical' ? 'vertical' as const : 'play' as const,
-          editingWidgetId: null,
-          selectedWidgetId: null,
-          selectedWidgetSource: null,
+          characters: [...latest.characters.filter((entry) => !dropped.has(entry.id)), shared],
+          transientCharacterIds: [...latest.transientCharacterIds.filter((transientId) => !dropped.has(transientId)), id],
+          ...(activate
+            ? {
+              activeCharacterId: id,
+              mode: latest.mode === 'vertical' ? 'vertical' as const : 'play' as const,
+              editingWidgetId: null,
+              selectedWidgetId: null,
+              selectedWidgetSource: null,
+            }
+            : {}),
         }));
       });
       return id;

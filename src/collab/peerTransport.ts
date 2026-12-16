@@ -5,9 +5,11 @@ const CONNECT_TIMEOUT_MS = 20_000;
 const MAX_RECONNECT_ATTEMPTS = 5;
 const ID_PREFIX = 'ucs-';
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const PREFERRED_ID_TRIES = 3;
+const PREFERRED_ID_RETRY_MS = 2000;
 
 /** Unguessable: the id is the only secret of a join link. */
-function generateSessionId(): string {
+export function generateSessionId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(20));
   return ID_PREFIX + Array.from(bytes, (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join('');
 }
@@ -99,13 +101,24 @@ function wrapConnection(connection: DataConnection, onClosed?: () => void): Conn
   };
 }
 
-async function hostEndpoint(): Promise<HostEndpoint> {
+async function hostEndpoint(preferredId?: string): Promise<HostEndpoint> {
   let peer: Peer | null = null;
-  for (let attempt = 0; attempt < 3 && !peer; attempt += 1) {
+  let preferredTries = 0;
+  for (let attempt = 0; attempt < 3 && !peer;) {
+    const id = preferredId && preferredTries < PREFERRED_ID_TRIES ? preferredId : generateSessionId();
+    const isPreferred = id === preferredId;
     try {
-      peer = await openPeer(generateSessionId());
+      peer = await openPeer(id);
     } catch (error) {
-      if ((error as Partial<PeerError<string>>).type !== 'unavailable-id' || attempt === 2) throw describeError(error);
+      if ((error as Partial<PeerError<string>>).type !== 'unavailable-id') throw describeError(error);
+      if (isPreferred) {
+        // The broker can keep a recently closed id for a moment (page reload), or another tab may hold it.
+        preferredTries += 1;
+        if (preferredTries < PREFERRED_ID_TRIES) await new Promise((resolve) => window.setTimeout(resolve, PREFERRED_ID_RETRY_MS));
+      } else {
+        attempt += 1;
+        if (attempt === 3) throw describeError(error);
+      }
     }
   }
   if (!peer) throw new SessionError('Could not start the session.', 'unknown');
