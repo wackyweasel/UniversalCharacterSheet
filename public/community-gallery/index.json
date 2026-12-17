@@ -582,6 +582,14 @@
       "author": "@Lucelle",
       "file": "presets/pokemon_trainer.json",
       "gameSystem": "My Pokemon TTRPG"
+    },
+    {
+      "id": "74",
+      "name": "Roshamboom",
+      "author": "@Nine Tales Atelier",
+      "description": "",
+      "file": "presets/roshamboom.json",
+      "gameSystem": "Roshamboom & Classy Supplemental"
     }
   ],
   "themes": [
