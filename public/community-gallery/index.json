@@ -590,6 +590,14 @@
       "description": "",
       "file": "presets/roshamboom.json",
       "gameSystem": "Roshamboom & Classy Supplemental"
+    },
+    {
+      "id": "75",
+      "name": "Ruthless Fighter STR",
+      "author": "@ItsJustCEN",
+      "description": "a strength focused class for my bloodborne inspired homebrew",
+      "file": "presets/ruthless_fighter_str.json",
+      "gameSystem": "D&D 5e bloodborne homebrew"
     }
   ],
   "themes": [
