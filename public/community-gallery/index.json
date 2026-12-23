@@ -166,7 +166,7 @@
       "author": "@JoacoBusse",
       "description": "5.5e preset for D&D",
       "file": "presets/dnd_5_5e_preset.json",
-      "gameSystem": "Dungeon and Dragons"
+      "gameSystem": "Dungeons & Dragons"
     },
     {
       "id": "22",
@@ -598,6 +598,54 @@
       "description": "a strength focused class for my bloodborne inspired homebrew",
       "file": "presets/ruthless_fighter_str.json",
       "gameSystem": "D&D 5e bloodborne homebrew"
+    },
+    {
+      "id": "76",
+      "name": "Pathfinder 2e — Complete Character Sheet (Remaster)",
+      "author": "@Muse",
+      "description": "Complete Pathfinder 2e Remaster character sheet in English, built for real table use: 6 compact rectangular pages, spells, feats, actions and magic items in Codex widgets fed by drag-and-drop from a complete core compendium of 4,781 entries with icons (661 spells, 1,817 feats, 1,262 gear with Bulk, conditions, traits, ancestries, backgrounds, classes), inventory and worn equipment with Bulk and quantities, Number trackers and pools (temporary HP, valued conditions, hero and focus points, invested items), wallet, level/XP, proficiency ranks (TEML) with visible breakdowns, 78 formulas (AC, saves, Perception, class/spell DCs, strikes with MAP, HP max linked to the health bar, bulk, dying/wounded), daily preparations event. Neutral level 1 character, ready to fill. Mechanics under the ORC License with attribution.",
+      "file": "presets/pathfinder_2e_complete_character_sheet_remaster.json",
+      "gameSystem": "Pathfinder 2e"
+    },
+    {
+      "id": "77",
+      "name": "D&D 5.5 — Complete Character Sheet (2024)",
+      "author": "@Muse",
+      "description": "Complete D&D 5.5 (2024) character sheet in English, built for real table use: 5 compact rectangular pages, spells and feats in Codex widgets fed by drag-and-drop from a complete core compendium of 1,729 entries with icons (966 gear items with weight, 349 spells, 62 feats, 352 NPCs/monsters), inventory and worn equipment with weight and quantities, Number trackers and pools (temporary HP, heroic inspiration, hit dice, attunement), wallet, level/XP, 72 formulas (AC, spell DC, attacks, skills, max HP linked to the health bar), rest events. Neutral level 1 character, ready to fill. SRD 5.2.1 content under CC-BY-4.0.",
+      "file": "presets/d_d_5_5_complete_character_sheet_2024.json",
+      "gameSystem": "Dungeons & Dragons"
+    },
+    {
+      "id": "78",
+      "name": "Pathfinder 2e — Complete Character Sheet (Remaster, No Compendium)",
+      "author": "@Muse",
+      "description": "Lightweight version of the Pathfinder 2e Remaster character sheet without the embedded 4,781-entry compendium (ideal for browser storage limits): 6 compact rectangular pages, Codex widgets for spells/feats/actions/magic items, inventory and worn equipment with Bulk and quantities, Number trackers and pools (temporary HP, valued conditions, hero and focus points, invested items), wallet, level/XP, proficiency ranks (TEML) with visible breakdowns, 78 formulas, daily preparations event. Neutral level 1 character, ready to fill. Mechanics under the ORC License with attribution.",
+      "file": "presets/pathfinder_2e_complete_character_sheet_remaster_no_compendium.json",
+      "gameSystem": "Pathfinder 2e"
+    },
+    {
+      "id": "79",
+      "name": "D&D 5.5 — Complete Character Sheet (2024, No Compendium)",
+      "author": "@Muse",
+      "description": "Lightweight version of the D&D 5.5 (2024) character sheet without the embedded 1,729-entry compendium (ideal for browser storage limits): 5 compact rectangular pages, Codex widgets for spells and feats, inventory and worn equipment with weight and quantities, Number trackers and pools (temporary HP, heroic inspiration, hit dice, attunement), wallet, level/XP, 72 formulas (AC, spell DC, attacks, skills, max HP linked to the health bar), rest events. Neutral level 1 character, ready to fill. SRD 5.2.1 content under CC-BY-4.0.",
+      "file": "presets/d_d_5_5_complete_character_sheet_2024_no_compendium.json",
+      "gameSystem": "Dungeons & Dragons"
+    },
+    {
+      "id": "80",
+      "name": "Ficha COE",
+      "author": "@Lucky",
+      "description": "So I made a campaign and this is the character sheet lol",
+      "file": "presets/ficha_coe.json",
+      "gameSystem": "Cyberpunk pero mal echó xd"
+    },
+    {
+      "id": "81",
+      "name": "Ficha COE (Spanish)",
+      "author": "@Lucky",
+      "description": "Ps me hice una campaña y es la ficha lol",
+      "file": "presets/ficha_coe_spanish.json",
+      "gameSystem": "Cyberpunk pero mal echó xd"
     }
   ],
   "themes": [

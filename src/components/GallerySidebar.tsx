@@ -831,7 +831,7 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h4
-                className="font-bold text-sm truncate"
+                className="font-bold text-sm break-words"
                 style={{ color: theme.colors.ink, fontFamily: theme.fonts?.heading }}
               >
                 {name}
@@ -889,7 +889,7 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
       <article key={item.id} className={`p-3 rounded-xl border ${darkMode ? 'bg-white/[0.03] border-white/10' : 'bg-white border-gray-200 shadow-sm'}`}>
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h4 className="font-heading font-bold text-sm truncate">{item.name}</h4>
+            <h4 className="font-heading font-bold text-sm break-words">{item.name}</h4>
             <p className={`font-body text-[11px] mt-0.5 ${darkMode ? 'text-white/40' : 'text-gray-500'}`}>by {item.author}</p>
           </div>
           <button
@@ -924,7 +924,7 @@ export default function GallerySidebar({ collapsed, onToggle, darkMode }: Galler
       } ${openActionMenu?.type === type && openActionMenu.id === id ? 'z-30' : ''}`}
     >
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-sm truncate">{name}</p>
+        <p className="font-medium text-sm break-words">{name}</p>
         <p className={`text-[11px] capitalize ${darkMode ? 'text-white/40' : 'text-gray-500'}`}>Saved {getUserDataTypeLabel(type)}</p>
       </div>
       {renderActionMenu(type, id, name)}
